@@ -168,19 +168,17 @@ final class marketplace_readiness_test extends \basic_testcase {
     }
 
     /**
-     * Only English strings ship (Strings): every other language directory is
-     * export-ignored, since translations reach sites through AMOS.
+     * Every language in git ships (Strings): sites install from GitHub downloads and release zips,
+     * so no language directory is export-ignored. The plugins directory's English-only package is
+     * built apart, by `mdl release-check --marketplace`.
      *
      * @return void
      */
-    public function test_only_english_strings_ship(): void {
+    public function test_every_language_ships(): void {
         $this->assertDirectoryExists($this->root() . '/lang/en');
-        $this->assertFalse(self::is_export_ignored($this->root(), 'lang/en'));
         foreach (glob($this->root() . '/lang/*', GLOB_ONLYDIR) as $dir) {
             $lang = basename($dir);
-            if ($lang !== 'en') {
-                $this->assertTrue(self::is_export_ignored($this->root(), 'lang/' . $lang), "lang/$lang would ship in the package.");
-            }
+            $this->assertFalse(self::is_export_ignored($this->root(), 'lang/' . $lang), "lang/$lang is export-ignored.");
         }
     }
 
@@ -905,14 +903,12 @@ final class marketplace_readiness_test extends \basic_testcase {
      * fleet keeps both in lockstep, and a placeholder missing from a translation prints the raw
      * {$a} to Portuguese users.
      *
-     * The Portuguese file is export-ignored, so a test run from a release package has none to read.
-     *
      * @return void
      */
     public function test_pt_br_matches_en(): void {
         $problems = self::pt_br_mismatches($this->root(), self::COMPONENT);
         if ($problems === null) {
-            $this->markTestSkipped('No lang/pt_br file: a release package leaves it out (export-ignore).');
+            $this->markTestSkipped('No lang/pt_br file: no translation, or the plugins directory package.');
         }
         $this->assertNotEmpty(self::lang_strings(self::lang_file($this->root(), self::COMPONENT, 'pt_br')));
         $this->assertSame([], $problems, implode("\n", $problems));

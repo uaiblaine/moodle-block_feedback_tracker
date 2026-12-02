@@ -395,6 +395,9 @@ below answers is in `docs/moodle-53-assign-audit.md`.
   last date-numbered release and still carries them. The upgrade now checks
   the schema instead, and stops with instructions on a site that never
   reached 1.1.0.
+- Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
+  repository: many sites install straight from GitHub. The package for the Moodle plugins
+  directory stays English-only and is built apart.
 
 ### Fixed
 - **The historical backfill honours the retention window.** With
