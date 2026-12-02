@@ -362,6 +362,9 @@ version would make the next upgrade run every step of 1.1.0 again.
 - **The performance settings say what each one does and when to change it**,
   in a sentence or two each, and the retention ones say it does not reduce
   the reconciliation load.
+- Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
+  repository: many sites install straight from GitHub. The package for the Moodle plugins
+  directory stays English-only and is built apart.
 
 ### Added
 - **Pending rows that lost their response before the cycle model can be
