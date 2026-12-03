@@ -1,0 +1,25 @@
+name: CAMP release
+
+# Publishes a verified release on the CAMP registry (camp-registry.org) for every `v*` tag:
+# the registry rebuilds the zip from `git archive` of the tag, compares hashes, and pins
+# `.camp/listing.yml` and its screenshots at that commit. The tag's commit must already carry
+# this file and the listing. Run it by hand (workflow_dispatch, the tag picked as the ref) to
+# publish a tag the push did not reach; the called workflow refuses any ref but a tag.
+on:
+  push:
+    tags:
+      - v*
+  workflow_dispatch: {}
+
+# The called workflow mints an OIDC token that the registry's publish service trusts as this
+# repository; it writes nothing to GitHub.
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  # Pinned: the OIDC token is this repository's identity at the registry, so the code that
+  # mints it is a reviewed commit, never the movable `v1` tag.
+  # Re-pin procedure: moodle-dev/docs/github-actions-pinning.md.
+  camp:
+    uses: camp-registry/camp-workflows/.github/workflows/release.yml@64b200d55b189678669a02f2ba0d5dc13f3fb87a # v1 2026-12-02

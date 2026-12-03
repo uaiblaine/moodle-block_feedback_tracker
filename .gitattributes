@@ -11,6 +11,7 @@
 /.DS_Store            export-ignore
 /.gitattributes       export-ignore
 /.github              export-ignore
+/.camp                export-ignore
 /.gitignore           export-ignore
 /.moodle-plugin-ci.yml export-ignore
 /.phpcsignore         export-ignore

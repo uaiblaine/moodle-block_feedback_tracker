@@ -1,0 +1,59 @@
+[
+  {
+    "name": "teacher-dashboard",
+    "user": "helena.martins",
+    "theme": "boost",
+    "url": "/blocks/feedback_tracker/pages/teacher_dashboard.php",
+    "caption": "The teacher dashboard: overall score, insights, the submissions to grade first and a table of the teacher's courses",
+    "camp": true,
+    "actions": [
+      {
+        "wait": 4000
+      }
+    ],
+    "viewport": "1440x1400"
+  },
+  {
+    "name": "course-page",
+    "user": "helena.martins",
+    "theme": "boost",
+    "url": "/course/view.php?id=72",
+    "caption": "A course page with the Feedback Flow block open in the block drawer",
+    "camp": true,
+    "actions": [
+      {
+        "wait": 4000
+      }
+    ]
+  },
+  {
+    "name": "course-block",
+    "user": "helena.martins",
+    "theme": "boost",
+    "url": "/course/view.php?id=72",
+    "caption": "Close-up of one group's card: score, feedback times, waiting bands, activity dates and peer context",
+    "camp": true,
+    "actions": [
+      {
+        "wait": 4000
+      }
+    ],
+    "viewport": "1440x1440",
+    "clip": ".bft-card-list > *:first-child",
+    "pad": 16
+  },
+  {
+    "name": "course-report",
+    "user": "helena.martins",
+    "theme": "boost",
+    "url": "/blocks/feedback_tracker/pages/pending_report.php?courseid=74",
+    "caption": "The pending-grading report of one course: score, the last 30 academic days and the submissions still waiting",
+    "camp": true,
+    "actions": [
+      {
+        "wait": 5000
+      }
+    ],
+    "viewport": "1440x1440"
+  }
+]
