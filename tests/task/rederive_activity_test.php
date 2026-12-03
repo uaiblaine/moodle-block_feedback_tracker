@@ -26,7 +26,6 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\task;
 
-
 /**
  * The task walks one activity in windows of ids and queues a backfill
  * descriptor per (student, attempt), or per (group, attempt) on a team
