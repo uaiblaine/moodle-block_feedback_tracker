@@ -1,0 +1,43 @@
+# CAMP listing (camp-registry.org): read with its screenshots from git at each `v*` tag.
+# Validate with `mdl camp lint`; the screenshots block is rewritten by `mdl shots` from
+# docs/screenshots/shots.json. Template: moodle-dev/templates/camp/listing.yml.
+name: Feedback Flow
+summary: How fast students get feedback on submitted work, scored in academic working time, for teachers and course teams.
+description: |
+  Feedback Flow helps teaching teams see, and value, how efficiently students receive feedback on
+  their work. It measures the turnaround between a student's submission and the teacher's response
+  in academic business time: the clock pauses on weekends, holidays, recesses and outside the
+  configured hours, so the Academic Responsiveness Score (0-100) rewards consistency instead of
+  charging teachers for nights and term breaks.
+
+  - **A course block** with each group's score and band, typical turnaround, the share answered
+    within the target, and the submissions awaiting review.
+  - **A teacher dashboard** across the teacher's courses: overall score, insights, the three
+    submissions to grade first and a table of courses with a 14-day trend.
+  - **A pending-grading report** per course or group, with the last 30 academic days, a
+    distribution by waiting time and the list of submissions still waiting.
+  - **An academic calendar** you control (days, weekly hours, holidays, recesses, pause windows),
+    optional peer context with no names, and an optional score simulator.
+
+  Only submitted work counts, and only in courses where the block was added. One branch per Moodle version: 4.5, 5.1, 5.2 and
+  5.3 (this one, PHP 8.3 or later); no other plugin (it reads `mod_assign` and the gradebook). It keeps eleven tables
+  of its own: the measurement cycles of submissions and their marker slots hold the student's and
+  the marker's user ids, deleted with the course, the activity or the account, and optionally by
+  age; the course and site summaries, trends, queue and backfill cursor hold no user; the calendar
+  days, hours, pause windows and the 90-day recompute log record the administrator who edited
+  them. Two user preferences remember collapsed panels. Everything is covered by the Privacy API.
+labels:
+  - fully-free
+links:
+  docs: https://github.com/uaiblaine/moodle-block_feedback_tracker#readme
+  issues: https://github.com/uaiblaine/moodle-block_feedback_tracker/issues
+  changelog: https://github.com/uaiblaine/moodle-block_feedback_tracker/blob/main/CHANGELOG.md
+screenshots:
+  - path: docs/screenshots/camp/01-teacher-dashboard.png
+    caption: "The teacher dashboard: overall score, insights, the submissions to grade first and a table of the teacher's courses"
+  - path: docs/screenshots/camp/02-course-page.png
+    caption: "A course page with the Feedback Flow block open in the block drawer"
+  - path: docs/screenshots/camp/03-course-block.png
+    caption: "Close-up of one group's card: score, feedback times, waiting bands, activity dates and peer context"
+  - path: docs/screenshots/camp/04-course-report.png
+    caption: "The pending-grading report of one course: score, the last 30 academic days and the submissions still waiting"
