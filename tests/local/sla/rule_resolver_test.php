@@ -29,7 +29,6 @@ namespace block_feedback_tracker\local\sla;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 
-
 /**
  * Assign dates use 0 as "not set", while an override uses NULL for "inherit"
  * and 0 for "this date removed". Both conventions are easy to get backwards,
