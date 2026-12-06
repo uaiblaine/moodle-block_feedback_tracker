@@ -31,7 +31,7 @@ jobs:
   # own when resolving merges and cherry-picks.
   ci-405:
     name: Moodle 4.05
-    uses: uaiblaine/moodle-workflows/.github/workflows/moodle-plugin-ci.yml@main
+    uses: uaiblaine/moodle-workflows/.github/workflows/moodle-plugin-ci.yml@bef510a95c8dfa84cb58d171fd58b888a02a5222 # main 2026-11-20
     with:
       runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || '' }}
       moodle-core-branch: MOODLE_405_STABLE
