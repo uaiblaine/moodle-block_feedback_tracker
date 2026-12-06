@@ -59,7 +59,8 @@ class block_feedback_tracker extends block_base {
         $this->content = (object) ['text' => '', 'footer' => ''];
 
         $courseid = (int) ($this->page->course->id ?? SITEID);
-        if ($courseid <= 0 || $courseid === SITEID) {
+        // SITEID is the string the database returned, so it is cast.
+        if ($courseid <= 0 || $courseid === (int) SITEID) {
             $renderer = $this->page->get_renderer('block_feedback_tracker');
             $this->content->text = $renderer->render_from_template(
                 'block_feedback_tracker/empty_hint',
