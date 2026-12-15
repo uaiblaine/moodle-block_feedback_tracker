@@ -26,6 +26,7 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\output;
 
+use block_feedback_tracker\local\plaintext;
 use block_feedback_tracker\local\sla\course_finder;
 
 /**
@@ -33,7 +34,7 @@ use block_feedback_tracker\local\sla\course_finder;
  * templates/bulk_remove.mustache.
  *
  * The template prints every name through a double stash, which escapes it, so
- * names are filtered by format_string() but not escaped: an escaped name would
+ * names are filtered but not escaped ({@see plaintext}): an escaped name would
  * show a course called "A & B" as "A &amp; B". Course names are formatted in
  * the course context and category names in the category context, as core
  * formats them, so a filter switched off for one course stays off here.
@@ -55,15 +56,14 @@ final class bulk_remove_rows {
         $out = [];
         $index = 0;
         foreach ($rows as $row) {
-            $courseoptions = ['context' => \context_course::instance((int) $row->id), 'escape' => false];
+            $coursecontext = \context_course::instance((int) $row->id);
             $out[] = [
                 'courseid' => (int) $row->id,
-                'fullname' => format_string((string) $row->fullname, true, $courseoptions),
-                'shortname' => format_string((string) $row->shortname, true, $courseoptions),
-                'categoryname' => format_string(
+                'fullname' => plaintext::format((string) $row->fullname, $coursecontext),
+                'shortname' => plaintext::format((string) $row->shortname, $coursecontext),
+                'categoryname' => plaintext::format(
                     (string) $row->categoryname,
-                    true,
-                    ['context' => \context_coursecat::instance((int) $row->category), 'escape' => false]
+                    \context_coursecat::instance((int) $row->category)
                 ),
                 'hidden' => !$row->visible,
                 'enddate' => $row->enddate
@@ -97,10 +97,10 @@ final class bulk_remove_rows {
 
         $out = [];
         foreach ($rows as $row) {
-            $courseoptions = ['context' => \context_course::instance((int) $row->id), 'escape' => false];
+            $coursecontext = \context_course::instance((int) $row->id);
             $out[] = [
-                'fullname' => format_string((string) $row->fullname, true, $courseoptions),
-                'shortname' => format_string((string) $row->shortname, true, $courseoptions),
+                'fullname' => plaintext::format((string) $row->fullname, $coursecontext),
+                'shortname' => plaintext::format((string) $row->shortname, $coursecontext),
             ];
         }
         return $out;

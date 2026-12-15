@@ -120,7 +120,7 @@ try {
 $initial = [
     'courseid' => (int) $courseid,
     // Plain text: the view renders it as a text node, which escapes it.
-    'coursename' => format_string($course->fullname, true, ['context' => $context, 'escape' => false]),
+    'coursename' => \block_feedback_tracker\local\plaintext::format($course->fullname, $context),
     // Filter parameters only — no rows. The view issues the first fetch with
     // these after mount.
     'pending' => [
