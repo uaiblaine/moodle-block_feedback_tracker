@@ -27,6 +27,7 @@ declare(strict_types=1);
 namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\calendar\calendar;
+use block_feedback_tracker\local\plaintext;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -185,11 +186,7 @@ class get_dashboard extends external_api {
             $courses[] = [
                 'courseid'  => $cid,
                 // Filtered but not escaped: PARAM_TEXT and the dashboard's text nodes escape it.
-                'coursename' => format_string(
-                    (string) $r->coursename,
-                    true,
-                    ['context' => \context_course::instance($cid), 'escape' => false]
-                ),
+                'coursename' => plaintext::format((string) $r->coursename, \context_course::instance($cid)),
                 'numgroups' => (int) $r->numgroups,
                 'pending'   => (int) $r->pending,
                 'critical'  => $critical,
@@ -228,7 +225,7 @@ class get_dashboard extends external_api {
      * Order the courses by pending count, most first, then by the name the
      * caller reads.
      *
-     * The name is sorted after format_string(), not in SQL: a multilang name
+     * The name is sorted after it is formatted, not in SQL: a multilang name
      * sorts by its markup in the database, and by the caller's language here.
      * Each sort is stable, so equal names keep the course id order of the query.
      *
