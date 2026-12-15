@@ -609,6 +609,45 @@ final class get_responsiveness_test extends \advanced_testcase {
     }
 
     /**
+     * On a site with formatstringstriptags off, group, course and activity names are still plain text: markup
+     * does not fail the PARAM_TEXT fields and a stored entity is decoded once.
+     *
+     * @return void
+     */
+    public function test_names_are_plain_text_with_formatstringstriptags_off(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_config();
+        \block_feedback_tracker\local\sla\group_access::reset_memo();
+
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $DB->set_field('course', 'fullname', '<i>P&amp;D</i>', ['id' => $course->id]);
+        $DB->set_field('groups', 'name', '<b>Turma</b> R&D', ['id' => $group->id]);
+        $DB->set_field('assign', 'name', '<b>Aula</b> 1', ['id' => $assign->id]);
+        rebuild_course_cache((int) $course->id, true);
+        $this->seed_rollup($course, (int) $group->id);
+        set_config('formatstringstriptags', 0);
+        \core\di::reset_container();
+
+        $this->setUser($teacher);
+        $_POST['sesskey'] = sesskey();
+        $response = external_api::call_external_function(
+            'block_feedback_tracker_get_responsiveness',
+            ['courseid' => (int) $course->id]
+        );
+
+        $this->assertFalse($response['error'], (string) json_encode($response['exception'] ?? null));
+        $card = $response['data']['groups'][0];
+        $this->assertSame('Turma R&D', $card['groupname']);
+        $this->assertSame('P&D', $card['coursename']);
+        $this->assertCount(1, $card['activities']);
+        $this->assertSame('Aula 1', $card['activities'][0]['name']);
+    }
+
+    /**
      * The cached payload is keyed by the language: a second call in another
      * language within the cache lifetime rebuilds the group and activity names
      * in that language instead of serving the first language's payload.
