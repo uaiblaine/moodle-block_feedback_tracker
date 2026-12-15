@@ -312,6 +312,44 @@ final class get_grader_priority_list_test extends \advanced_testcase {
     }
 
     /**
+     * On a site with formatstringstriptags off, course, group and activity names are still plain text: markup
+     * does not fail the PARAM_TEXT fields and a stored entity is decoded once.
+     *
+     * @return void
+     */
+    public function test_names_are_plain_with_formatstringstriptags_off(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        [$cm, $student] = $this->seed_pending($course, 'Ana Silva', 10.0);
+        $DB->set_field('course', 'fullname', '<i>P&amp;D</i>', ['id' => $course->id]);
+        $DB->set_field('groups', 'name', 'R&amp;D', ['id' => $group->id]);
+        $DB->set_field('assign', 'name', '<b>Aula</b> 1', ['id' => $cm->instance]);
+        $DB->set_field(
+            'block_feedback_tracker_sub',
+            'groupid',
+            $group->id,
+            ['userid' => $student->id, 'courseid' => $course->id]
+        );
+        set_config('formatstringstriptags', 0);
+        \core\di::reset_container();
+
+        $this->setAdminUser();
+        $_POST['sesskey'] = sesskey();
+        $response = external_api::call_external_function(
+            'block_feedback_tracker_get_grader_priority_list',
+            ['limit' => 10, 'bucket' => '']
+        );
+
+        $this->assertFalse($response['error'], json_encode($response['exception'] ?? null));
+        $this->assertCount(1, $response['data']['submissions']);
+        $row = $response['data']['submissions'][0];
+        $this->assertSame('P&D', $row['coursename']);
+        $this->assertSame('R&D', $row['groupname']);
+        $this->assertSame('Aula 1', $row['activityname']);
+    }
+
+    /**
      * The student name follows the site's full-name format rather than a
      * hard-coded "first last", as it does everywhere else in Moodle.
      *

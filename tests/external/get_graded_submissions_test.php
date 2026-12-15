@@ -243,6 +243,39 @@ final class get_graded_submissions_test extends \advanced_testcase {
         $this->assertSame('Anderson Alice', $submission['studentname']);
     }
 
+    /**
+     * On a site with formatstringstriptags off, the graded table's activity and group names are still plain text.
+     *
+     * @return void
+     */
+    public function test_names_are_plain_with_formatstringstriptags_off(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$course, $teacher] = $this->seed_course_with_teacher();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->seed_row($course, 'good', true);
+        $row = $DB->get_record('block_feedback_tracker_sub', ['courseid' => $course->id], '*', MUST_EXIST);
+        $DB->set_field('groups', 'name', 'R&amp;D', ['id' => $group->id]);
+        $DB->set_field('assign', 'name', '<b>Aula</b> 1', ['id' => $row->iteminstance]);
+        $DB->set_field('block_feedback_tracker_sub', 'groupid', $group->id, ['id' => $row->id]);
+        set_config('formatstringstriptags', 0);
+        \core\di::reset_container();
+
+        $this->setUser($teacher);
+        $_POST['sesskey'] = sesskey();
+        $response = external_api::call_external_function(
+            'block_feedback_tracker_get_graded_submissions',
+            ['courseid' => (int) $course->id]
+        );
+
+        $this->assertFalse($response['error'], json_encode($response['exception'] ?? null));
+        $this->assertCount(1, $response['data']['submissions']);
+        $submission = $response['data']['submissions'][0];
+        $this->assertSame('Aula 1', $submission['activityname']);
+        $this->assertSame('R&D', $submission['groupname']);
+    }
+
     // Helpers.
 
     /**

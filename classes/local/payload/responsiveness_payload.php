@@ -28,6 +28,7 @@ namespace block_feedback_tracker\local\payload;
 
 use block_feedback_tracker\local\calendar\calendar;
 use block_feedback_tracker\local\calendar\upcoming_pauses;
+use block_feedback_tracker\local\plaintext;
 use block_feedback_tracker\local\score\peer_stats;
 use block_feedback_tracker\local\sla\activity_schedule;
 use block_feedback_tracker\local\sla\bucket;
@@ -175,11 +176,7 @@ class responsiveness_payload {
         if (!empty($pagegroupids)) {
             $namerows = $DB->get_records_list('groups', 'id', $pagegroupids, '', 'id, name');
             foreach ($namerows as $nr) {
-                $groupnames[(int) $nr->id] = format_string(
-                    (string) $nr->name,
-                    true,
-                    ['context' => $coursecontext, 'escape' => false]
-                );
+                $groupnames[(int) $nr->id] = plaintext::format((string) $nr->name, $coursecontext);
             }
         }
         // Composed display titles + subtitles, driven by the
@@ -510,10 +507,9 @@ class responsiveness_payload {
             'groupid'              => $groupid,
             'groupname'            => $groupname,
             'groupsubtitle'        => $groupsubtitle,
-            'coursename'           => format_string(
+            'coursename'           => plaintext::format(
                 (string) $course->fullname,
-                true,
-                ['context' => \context_course::instance((int) $course->id), 'escape' => false]
+                \context_course::instance((int) $course->id)
             ),
             'pending'              => (int) $row->pending,
             'critical'             => $criticalout,
