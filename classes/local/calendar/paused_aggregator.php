@@ -27,6 +27,8 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\calendar;
 
+use block_feedback_tracker\local\plaintext;
+
 /**
  * Counts paused days in a window by reason (weekend / holiday / recess) for
  * the "Paused periods excluded from this report" callout and the academic-days
@@ -191,11 +193,7 @@ class paused_aggregator {
                         'date'      => (int) $ymd,
                         'starttime' => (int) $optstart,
                         'endtime'   => (int) $optend,
-                        'label'     => format_string(
-                            (string) ($override['note'] ?? ''),
-                            true,
-                            ['context' => $sysctx, 'escape' => false]
-                        ),
+                        'label'     => plaintext::format((string) ($override['note'] ?? ''), $sysctx),
                     ];
                 } else {
                     // Full-day optional — fold into the recess bucket.

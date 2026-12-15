@@ -28,6 +28,7 @@ namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\calendar\calendar;
 use block_feedback_tracker\local\output\numfmt;
+use block_feedback_tracker\local\plaintext;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
@@ -298,12 +299,12 @@ class get_insights extends external_api {
      * @return array{courseid:int, coursename:string, groupid:int, groupname:string}
      */
     private static function identity(\stdClass $row): array {
-        $options = ['context' => \context_course::instance((int) $row->courseid), 'escape' => false];
+        $context = \context_course::instance((int) $row->courseid);
         return [
             'courseid'   => (int) $row->courseid,
-            'coursename' => format_string((string) $row->coursename, true, $options),
+            'coursename' => plaintext::format((string) $row->coursename, $context),
             'groupid'    => (int) $row->groupid,
-            'groupname'  => format_string((string) ($row->groupname ?? ''), true, $options),
+            'groupname'  => plaintext::format((string) ($row->groupname ?? ''), $context),
         ];
     }
 

@@ -26,6 +26,8 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\calendar;
 
+use block_feedback_tracker\local\plaintext;
+
 /**
  * Lists scheduled calendar pauses that should be advertised "now" on the
  * block, dashboard and report as a short upcoming-pauses notice.
@@ -371,8 +373,8 @@ class upcoming_pauses {
     }
 
     /**
-     * A stored note as a plain-text label: filtered and stripped of tags by
-     * format_string(), but not HTML-escaped. Every consumer escapes for itself
+     * A stored note as a plain-text label: filtered and stripped of tags
+     * ({@see plaintext}), but not HTML-escaped. Every consumer escapes for itself
      * (the card's Mustache double stash, the text nodes of the JS views), so an
      * escaped label would show a typed "A & B" as "A &amp; B".
      *
@@ -383,7 +385,7 @@ class upcoming_pauses {
         if ($note === null || $note === '') {
             return '';
         }
-        return format_string($note, true, ['context' => \context_system::instance(), 'escape' => false]);
+        return plaintext::format($note, \context_system::instance());
     }
 
     /**
