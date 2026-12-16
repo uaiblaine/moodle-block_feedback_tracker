@@ -28,6 +28,7 @@ declare(strict_types=1);
 namespace block_feedback_tracker\local\sla;
 
 use block_feedback_tracker\local\grading\grader_filters;
+use block_feedback_tracker\local\plaintext;
 
 /**
  * One query family powering the report page's submission tables. Both the
@@ -374,20 +375,19 @@ class submission_browser {
     private static function display_names(array $rows, int $courseid): array {
         $activities = [];
         $groups = [];
-        $courseoptions = null;
+        $coursecontext = null;
         foreach ($rows as $r) {
             $cmid = (int) $r->cmid;
             if (!isset($activities[$cmid])) {
-                $activities[$cmid] = format_string(
+                $activities[$cmid] = plaintext::format(
                     (string) ($r->activityname ?? ''),
-                    true,
-                    ['context' => \context_module::instance($cmid), 'escape' => false]
+                    \context_module::instance($cmid)
                 );
             }
             $groupid = (int) $r->groupid;
             if ($r->groupname !== null && !isset($groups[$groupid])) {
-                $courseoptions ??= ['context' => \context_course::instance($courseid), 'escape' => false];
-                $groups[$groupid] = format_string((string) $r->groupname, true, $courseoptions);
+                $coursecontext ??= \context_course::instance($courseid);
+                $groups[$groupid] = plaintext::format((string) $r->groupname, $coursecontext);
             }
         }
         return ['activities' => $activities, 'groups' => $groups];

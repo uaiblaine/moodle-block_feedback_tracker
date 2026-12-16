@@ -26,6 +26,7 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\external;
 
+use block_feedback_tracker\local\plaintext;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -217,10 +218,9 @@ class get_grader_priority_list extends external_api {
         if (!empty($groupids)) {
             [$ginsql, $ginparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
             foreach ($DB->get_records_select('groups', "id $ginsql", $ginparams, '', 'id, courseid, name') as $g) {
-                $groupnames[(int) $g->id] = format_string(
+                $groupnames[(int) $g->id] = plaintext::format(
                     (string) $g->name,
-                    true,
-                    ['context' => \context_course::instance((int) $g->courseid), 'escape' => false]
+                    \context_course::instance((int) $g->courseid)
                 );
             }
         }
@@ -230,11 +230,7 @@ class get_grader_priority_list extends external_api {
         foreach ($rows as $r) {
             // Pending-only list (timegraded IS NULL): elapsed days run up to now.
             $days = day_counter::between((int) $r->timesubmitted, time());
-            $coursename = format_string(
-                (string) $r->coursename,
-                true,
-                ['context' => \context_course::instance((int) $r->courseid), 'escape' => false]
-            );
+            $coursename = plaintext::format((string) $r->coursename, \context_course::instance((int) $r->courseid));
             $submissions[] = [
                 'submissionid'   => (int) $r->id,
                 'cmid'           => (int) $r->cmid,
@@ -306,11 +302,7 @@ class get_grader_priority_list extends external_api {
         $names = [];
         foreach ($DB->get_records_sql($sql, $params) as $r) {
             \context_helper::preload_from_record($r);
-            $names[(int) $r->cmid] = format_string(
-                (string) $r->name,
-                true,
-                ['context' => \context_module::instance((int) $r->cmid), 'escape' => false]
-            );
+            $names[(int) $r->cmid] = plaintext::format((string) $r->name, \context_module::instance((int) $r->cmid));
         }
         return $names;
     }

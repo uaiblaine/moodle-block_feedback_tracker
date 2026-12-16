@@ -93,7 +93,7 @@ $dashboardcollapsed = (bool) get_user_preferences(
 $initial = [
     'userid' => (int) $USER->id,
     // Plain text: the view renders the greeting as a text node, which escapes it.
-    'greeting_firstname' => format_string($USER->firstname, true, ['context' => $sysctx, 'escape' => false]),
+    'greeting_firstname' => \block_feedback_tracker\local\plaintext::format($USER->firstname, $sysctx),
     'dashboard' => $dashboard,
     'gradenow' => $gradenow,
     'insights' => $insights,

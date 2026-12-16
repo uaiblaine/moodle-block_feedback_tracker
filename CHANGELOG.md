@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (version `2026100524`)
+- Course, group and activity names and pause notes are plain text on a site that has switched off "Remove HTML tags
+  from all activity names" (`formatstringstriptags`), where `format_string()` returns HTML even with escaping off:
+  "R&D" was shown as "R&amp;D", and a name with a tag made the web service that carries it fail. They are formatted
+  by the new `local\plaintext` helper, held by a test that scans the plugin. Nothing changes with the setting on.
+  No database changes.
+
 ### Fixed (version `2026100523`)
 - A block shown on the site course now asks to be added to a course, instead of mounting empty cards: the check
   compared the course id strictly with `SITEID`, which is a string, and never matched.
