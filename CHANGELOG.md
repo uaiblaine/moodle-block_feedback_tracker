@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed (version `2026100523`)
+- Course, group and activity names and pause notes are plain text on a site that has switched off "Remove HTML tags
+  from all activity names" (`formatstringstriptags`), where `format_string()` returns HTML even with escaping off:
+  "R&D" was shown as "R&amp;D", and a name with a tag made the web service that carries it fail. They are formatted
+  by the new `local\plaintext` helper, held by a test that scans the plugin. Nothing changes with the setting on.
+  No database changes.
+
 ## [v5.3-r4] - 2026-11-02
 
 The client-side performance audit (the teacher dashboard shows 50 courses at a time and its services
