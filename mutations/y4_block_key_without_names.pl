@@ -1,1 +1,1 @@
-s/\$key \.= '_' \. sha1\(implode\(',', \$unnamed\)\);//;
+s/ \. '_' \. sha1\(implode\(',', \$unnamed\)\);/;/;

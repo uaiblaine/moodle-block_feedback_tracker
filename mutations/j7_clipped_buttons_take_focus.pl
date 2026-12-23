@@ -1,1 +1,1 @@
-s/(thead \.bft-th-sortable-btn \{\s*)visibility: hidden;/$1color: inherit;/;
+s/(\.bft-report-table thead \.bft-th-sortable-btn \{\s*)visibility: hidden;/$1color: inherit;/;
