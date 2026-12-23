@@ -28,7 +28,9 @@ namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\calendar\calendar;
 use block_feedback_tracker\local\output\numfmt;
+use block_feedback_tracker\local\payload\responsiveness_payload;
 use block_feedback_tracker\local\plaintext;
+use block_feedback_tracker\local\sla\group_access;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
@@ -102,7 +104,7 @@ class get_insights extends external_api {
             && isset($cached['lastsynced'])
             && (time() - (int) $cached['lastsynced']) < self::CACHE_TTL
         ) {
-            return $cached;
+            return self::without_unseen_names($cached, $userid);
         }
 
         $rows = self::source_rows($userid);
@@ -127,6 +129,28 @@ class get_insights extends external_api {
             $result['gentle_watch'] = $gentlewatch;
         }
         $cache->set($key, $result);
+        return self::without_unseen_names($result, $userid);
+    }
+
+    /**
+     * The answer with a number in place of each group name core does not show
+     * the viewer. Asked of a cached answer too, so it follows the viewer's
+     * rights now.
+     *
+     * @param array $result The function's answer.
+     * @param int $userid
+     * @return array
+     */
+    private static function without_unseen_names(array $result, int $userid): array {
+        foreach (['bright_spot', 'most_improved', 'gentle_watch'] as $slot) {
+            $groupid = (int) ($result[$slot]['groupid'] ?? 0);
+            if (
+                $groupid > 0
+                && in_array($groupid, group_access::unnamed_group_ids((int) $result[$slot]['courseid'], $userid), true)
+            ) {
+                $result[$slot]['groupname'] = responsiveness_payload::fallback_group_name($groupid);
+            }
+        }
         return $result;
     }
 

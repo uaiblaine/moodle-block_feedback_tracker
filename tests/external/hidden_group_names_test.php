@@ -1,0 +1,225 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Tests that the names of groups core hides stay out of the plugin's answers.
+ *
+ * @package    block_feedback_tracker
+ * @copyright  2026 Anderson Blaine <anderson@blaine.com.br>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+declare(strict_types=1);
+
+namespace block_feedback_tracker\external;
+
+use block_feedback_tracker\local\payload\responsiveness_payload;
+use block_feedback_tracker\local\sla\group_access;
+use block_feedback_tracker\local\sla\submission_browser;
+use core_external\external_api;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * A viewer whom the course's participants page does not show a hidden group
+ * gets its number instead of its name from every service that names groups. The
+ * course uses no groups, so the viewer is not restricted to any of them.
+ */
+#[CoversClass(group_access::class)]
+#[CoversClass(responsiveness_payload::class)]
+#[CoversClass(submission_browser::class)]
+#[CoversClass(get_responsiveness::class)]
+#[CoversClass(get_report_scopes::class)]
+#[CoversClass(get_pending_submissions::class)]
+#[CoversClass(get_graded_submissions::class)]
+#[CoversClass(get_grader_priority_list::class)]
+#[CoversClass(get_insights::class)]
+final class hidden_group_names_test extends \advanced_testcase {
+    /** @var string The hidden group's name. */
+    private const HIDDEN = 'Alpha circle';
+
+    /** @var string The name of the group everybody sees. */
+    private const OPEN = 'Beta circle';
+
+    /** @var \stdClass The tracked course. */
+    private \stdClass $course;
+
+    /** @var \stdClass A teacher. */
+    private \stdClass $teacher;
+
+    /** @var int[] The group ids, keyed 'hidden' and 'open'. */
+    private array $groups = [];
+
+    /**
+     * A course with a hidden and an open group, each with a class summary, a
+     * waiting and a graded submission, and a teacher who may not see hidden groups.
+     *
+     * @return void
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $plugin = $generator->get_plugin_generator('block_feedback_tracker');
+        $plugin->seed_default_platform_calendar();
+        $this->course = $plugin->create_tracked_course(['groupmode' => NOGROUPS]);
+        $this->teacher = $generator->create_and_enrol($this->course, 'editingteacher');
+        $assign = $generator->create_module('assign', ['course' => $this->course->id]);
+        $specs = [
+            'hidden' => [self::HIDDEN, GROUPS_VISIBILITY_NONE, 90.0],
+            'open' => [self::OPEN, GROUPS_VISIBILITY_ALL, 80.0],
+        ];
+        foreach ($specs as $key => [$name, $visibility, $score]) {
+            $group = $generator->create_group([
+                'courseid' => $this->course->id,
+                'name' => $name,
+                'visibility' => $visibility,
+                'participation' => 0,
+            ]);
+            $this->groups[$key] = (int) $group->id;
+            $where = ['courseid' => (int) $this->course->id, 'groupid' => (int) $group->id];
+            $plugin->create_rollup_row($where + ['pending' => 1, 'responsiveness_score' => $score]);
+            $student = $generator->create_and_enrol($this->course, 'student');
+            foreach ([null, time() - HOURSECS] as $timegraded) {
+                $plugin->create_ledger_row($where + [
+                    'cmid' => (int) $assign->cmid,
+                    'iteminstance' => (int) $assign->id,
+                    'userid' => (int) $student->id,
+                    'cycle' => $timegraded === null ? 1 : 0,
+                    'iscurrent' => $timegraded === null ? 1 : 0,
+                    'timesubmitted' => time() - 2 * DAYSECS,
+                    'timegraded' => $timegraded,
+                    'effectivehours' => 5.0,
+                    'slabucket' => 'good',
+                ]);
+            }
+        }
+        $this->may_see_hidden_groups(false);
+    }
+
+    /**
+     * resetAfterTest() does not restore superglobals: drop what the calls plant.
+     *
+     * @return void
+     */
+    protected function tearDown(): void {
+        unset($_POST['sesskey']);
+        parent::tearDown();
+    }
+
+    /**
+     * Give or take the teacher's right to see hidden groups in the course.
+     *
+     * @param bool $allowed
+     * @return void
+     */
+    private function may_see_hidden_groups(bool $allowed): void {
+        global $DB;
+        assign_capability(
+            'moodle/course:viewhiddengroups',
+            $allowed ? CAP_ALLOW : CAP_PROHIBIT,
+            (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST),
+            \context_course::instance($this->course->id)->id,
+            true
+        );
+        accesslib_clear_all_caches_for_unit_testing();
+        group_access::reset_memo();
+        $this->setUser($this->teacher);
+    }
+
+    /**
+     * Call one of the services as the teacher, through core's own entry point.
+     *
+     * @param string $service Name after the component.
+     * @param array $args
+     * @return array The service's data.
+     */
+    private function call(string $service, array $args): array {
+        $_POST['sesskey'] = sesskey();
+        $result = external_api::call_external_function('block_feedback_tracker_' . $service, $args, true);
+        $this->assertFalse($result['error'], json_encode($result['exception'] ?? null));
+        return $result['data'];
+    }
+
+    /**
+     * Every service that names groups.
+     *
+     * @return array [service, extra arguments, takes a course].
+     */
+    public static function services(): array {
+        return [
+            'block' => ['get_responsiveness', [], true],
+            'report scopes' => ['get_report_scopes', [], true],
+            'pending' => ['get_pending_submissions', [], true],
+            'graded' => ['get_graded_submissions', [], true],
+            'grade now' => ['get_grader_priority_list', ['limit' => 50, 'bucket' => ''], false],
+            'insights' => ['get_insights', [], false],
+        ];
+    }
+
+    /**
+     * The hidden group is named by its number, from a cached answer too, and
+     * its figures stay. The control is the same call by the same teacher once
+     * they may see hidden groups.
+     *
+     * @param string $service
+     * @param array $args
+     * @param bool $takescourse
+     * @return void
+     */
+    #[DataProvider('services')]
+    public function test_a_hidden_group_is_not_named(string $service, array $args, bool $takescourse): void {
+        $args += $takescourse ? ['courseid' => (int) $this->course->id] : [];
+        // The fact this follows: core's participants page asks this function for the groups it may show.
+        $this->assertArrayNotHasKey(
+            $this->groups['hidden'],
+            groups_get_all_groups($this->course->id, 0, 0, 'g.*', true)
+        );
+        $number = responsiveness_payload::fallback_group_name($this->groups['hidden']);
+
+        $json = json_encode($this->call($service, $args));
+        $this->assertStringNotContainsString(self::HIDDEN, $json);
+        $this->assertStringContainsString($number, $json);
+
+        $this->may_see_hidden_groups(true);
+        $json = json_encode($this->call($service, $args));
+        $this->assertStringContainsString(self::HIDDEN, $json, 'Control: may see hidden groups.');
+        $this->assertStringNotContainsString($number, $json);
+
+        $this->may_see_hidden_groups(false);
+        $this->assertStringNotContainsString(self::HIDDEN, json_encode($this->call($service, $args)));
+    }
+
+    /**
+     * Sorting by class places a hidden group's rows as if it had no name, so
+     * the order does not tell it: here its name comes first in the alphabet.
+     *
+     * @return void
+     */
+    public function test_the_order_by_class_does_not_tell_a_hidden_name(): void {
+        $args = ['courseid' => (int) $this->course->id, 'sort' => 'class', 'order' => 'desc'];
+        $order = fn(): array => array_map(
+            'intval',
+            array_column($this->call('get_pending_submissions', $args)['submissions'], 'groupid')
+        );
+        global $DB;
+        $DB->set_field('groups', 'name', 'Omega circle', ['id' => $this->groups['hidden']]);
+        $this->assertSame([$this->groups['open'], $this->groups['hidden']], $order());
+
+        $this->may_see_hidden_groups(true);
+        $this->assertSame([$this->groups['hidden'], $this->groups['open']], $order(), 'Control: the name counts.');
+    }
+}

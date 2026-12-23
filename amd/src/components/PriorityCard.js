@@ -28,7 +28,7 @@
 import {html} from 'block_feedback_tracker/lib/preact';
 import Badge from 'block_feedback_tracker/components/Badge';
 import {formatHours, formatDays, formatDate, usesDays} from 'block_feedback_tracker/lib/format';
-import {graderUrl} from 'block_feedback_tracker/lib/grader';
+import GradeLink from 'block_feedback_tracker/components/GradeLink';
 
 /**
  * Initials from a full name; falls back to "??" on empty input.
@@ -109,9 +109,6 @@ export default function PriorityCard({idx, submission, i18n, config}) {
     const studentname = submission.studentname || '';
     const initials = initialsOf(studentname);
     const eff = Number(submission.effectivehours) || 0;
-    // Deep-link to the single-student grader, not the generic grading list,
-    // so the teacher lands on the grade form for this exact submission.
-    const gradeUrl = graderUrl(submission, config);
 
     return html`
         <article class="bft-priority-card">
@@ -152,9 +149,8 @@ export default function PriorityCard({idx, submission, i18n, config}) {
                     </div>
                 </div>
             </div>
-            <a class="bft-priority-cta" href=${gradeUrl}>
-                ${i18n.priority_open || 'Open submission'}
-            </a>
+            <${GradeLink} row=${submission} config=${config} classname="bft-priority-cta"
+                label=${i18n.priority_open || 'Open submission'} />
         </article>
     `;
 }

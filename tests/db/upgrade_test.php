@@ -66,7 +66,27 @@ final class upgrade_test extends \advanced_testcase {
 
         $this->assertFalse(get_config('block_feedback_tracker', 'reconcile_cursor_rules'));
         $this->assertSame('5678', get_config('block_feedback_tracker', 'reconcile_cursor_latest'), 'Control.');
-        $this->assertSame('2025100623', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame('2025100624', (string) get_config('block_feedback_tracker', 'version'));
+    }
+
+    /**
+     * The 2025100624 step removes the stored value of the wall-clock setting,
+     * which nothing read, and leaves the settings beside it.
+     *
+     * @return void
+     */
+    public function test_the_unread_setting_step_removes_its_value(): void {
+        $this->load_upgrade_lib();
+        $this->resetAfterTest();
+        set_config('show_perceived_time', '1', 'block_feedback_tracker');
+        set_config('show_peer_context', '0', 'block_feedback_tracker');
+        set_config('version', 2025100623, 'block_feedback_tracker');
+
+        $this->assertTrue(xmldb_block_feedback_tracker_upgrade(2025100623));
+
+        $this->assertFalse(get_config('block_feedback_tracker', 'show_perceived_time'));
+        $this->assertSame('0', get_config('block_feedback_tracker', 'show_peer_context'), 'Control.');
+        $this->assertSame('2025100624', (string) get_config('block_feedback_tracker', 'version'));
     }
 
     /**
@@ -163,6 +183,6 @@ final class upgrade_test extends \advanced_testcase {
 
         $this->assertSame($moved ? 8 : 7, calendar::current_version());
         $this->assertSame($moved ? 8 : 7, calendar::site_version());
-        $this->assertSame('2025100623', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame('2025100624', (string) get_config('block_feedback_tracker', 'version'));
     }
 }
