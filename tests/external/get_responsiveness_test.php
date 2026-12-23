@@ -838,4 +838,76 @@ final class get_responsiveness_test extends \advanced_testcase {
         $this->assertSame(0, $card['groupid']);
         $this->assertEqualsWithDelta(20.0, $card['peer_department_score'], 0.001);
     }
+
+    /**
+     * A teacher taken out of a group stops seeing its card on the next request,
+     * not once the cached payload expires.
+     *
+     * @return void
+     */
+    public function test_a_lost_group_leaves_the_answer_at_once(): void {
+        $this->resetAfterTest();
+        $this->seed_config();
+
+        $course = $this->getDataGenerator()->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        $groups = [];
+        foreach (range(0, 1) as $i) {
+            $groups[$i] = (int) $this->getDataGenerator()->create_group(['courseid' => $course->id])->id;
+            $this->seed_rollup($course, $groups[$i], 1, 1, 80.0);
+            groups_add_member($groups[$i], $teacher->id);
+        }
+        $this->setUser($teacher);
+        $ids = static function () use ($course): array {
+            \block_feedback_tracker\local\sla\process_memos::reset();
+            $answer = external_api::clean_returnvalue(
+                get_responsiveness::execute_returns(),
+                get_responsiveness::execute((int) $course->id)
+            );
+            return array_column($answer['groups'], 'groupid');
+        };
+        $this->assertEqualsCanonicalizing($groups, $ids());
+
+        groups_remove_member($groups[1], $teacher->id);
+
+        $this->assertSame([$groups[0]], $ids());
+    }
+
+    /**
+     * A page's trend lines and peer figures are read once for the page, not once
+     * per card, and the peer pool is not read at all while its panel is off.
+     *
+     * @return void
+     */
+    public function test_a_page_costs_the_same_however_many_cards_it_has(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_config();
+
+        $course = $this->getDataGenerator()->create_course();
+        foreach (range(1, 6) as $i) {
+            $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+            $this->seed_rollup($course, (int) $group->id);
+        }
+        $this->setAdminUser();
+        $userid = (int) get_admin()->id;
+        $reads = static function (int $limit) use ($course, $userid, $DB): array {
+            \block_feedback_tracker\local\score\peer_stats::reset_memo();
+            $before = $DB->perf_get_reads();
+            $answer = responsiveness_payload::for_course((int) $course->id, $userid, true, $limit);
+            return [$DB->perf_get_reads() - $before, $answer['groups'][0]['peer_department_score']];
+        };
+        $reads(1);
+
+        [$one, $peer] = $reads(1);
+        [$six] = $reads(6);
+        $this->assertSame($one, $six);
+        $this->assertEqualsWithDelta(80.0, $peer, 0.001);
+
+        set_config('show_peer_context', '0', 'block_feedback_tracker');
+        $reads(1);
+        [$off, $peer] = $reads(1);
+        $this->assertSame($one - 1, $off);
+        $this->assertNull($peer);
+    }
 }

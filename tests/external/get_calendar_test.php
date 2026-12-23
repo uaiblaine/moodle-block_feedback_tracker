@@ -36,6 +36,25 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(save_calendar_day::class)]
 final class get_calendar_test extends \advanced_testcase {
     /**
+     * A note stored with markup, as the CSV import used to, does not fail the service.
+     *
+     * @return void
+     */
+    public function test_a_note_with_markup_is_returned_as_plain_text(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker')
+            ->create_calendar_day(20260403, 'holiday', 'Good <b>Friday</b> & R&D');
+
+        $result = external_api::clean_returnvalue(
+            get_calendar::execute_returns(),
+            get_calendar::execute(20260401, 20260430)
+        );
+
+        $this->assertSame('Good Friday & R&D', $result['days'][0]['note']);
+    }
+
+    /**
      * Reading the calendar returns the seeded day rows and the business
      * hours plus the platform settings.
      */

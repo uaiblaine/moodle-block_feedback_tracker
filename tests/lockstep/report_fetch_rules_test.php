@@ -117,7 +117,7 @@ final class report_fetch_rules_test extends \advanced_testcase {
     public function test_a_mode_change_drops_the_old_rows(): void {
         $body = $this->body($this->view_source(), 'const handleModeChange = (m) => {');
         $this->assertStringContainsString('setSubmissions([]);', $body);
-        $this->assertStringContainsString('setTotal(0);', $body);
+        $this->assertStringContainsString('setTotal(null);', $body);
         $this->assertStringContainsString('setLoading(true);', $body);
     }
 }

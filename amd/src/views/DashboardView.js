@@ -50,7 +50,7 @@ import {getDashboard, getGraderPriorityList, getInsights}
     from 'block_feedback_tracker/lib/api';
 import {bandForScore} from 'block_feedback_tracker/lib/bands';
 import {aggregate, perceivedLabel} from 'block_feedback_tracker/lib/aggregate';
-import {usesDays, formatDays, formatCount} from 'block_feedback_tracker/lib/format';
+import {usesDays, formatDays, formatCount, formatYmdDayMonth} from 'block_feedback_tracker/lib/format';
 import {setUserPreference} from 'core_user/repository';
 import Notification from 'core/notification';
 
@@ -105,19 +105,6 @@ const greetingKey = () => {
         return 'dashboard_greeting_afternoon';
     }
     return 'dashboard_greeting_evening';
-};
-
-/**
- * Format YYYYMMDD → "DD/MM" for the dashboard event chip.
- *
- * @param {number} ymd
- * @returns {string}
- */
-const fmtEventYmd = (ymd) => {
-    const n = Number(ymd) || 0;
-    const m = Math.floor((n / 100) % 100);
-    const d = n % 100;
-    return String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0');
 };
 
 /**
@@ -183,6 +170,8 @@ export default function DashboardView({initial}) {
     const [loadingcourses, setLoadingCourses] = useState(
         !(Array.isArray(dashboard.courses) && dashboard.courses.length > 0)
     );
+    // True once an answer has arrived: until then the counts of waiting work are unknown, not zero.
+    const [countsknown, setCountsKnown] = useState(!loadingcourses);
     // Site-scope sub-day optional events of the last 30 days, preloaded by
     // teacher_dashboard.php so the subline can show the most recent named
     // one (e.g. "Recent event: Match day · 21/05 16:00-18:00").
@@ -264,6 +253,7 @@ export default function DashboardView({initial}) {
             ]);
             if (resCourses && Array.isArray(resCourses.courses)) {
                 setCourses(resCourses.courses);
+                setCountsKnown(true);
             }
             if (resGradenow) {
                 setGradenow(resGradenow);
@@ -289,6 +279,7 @@ export default function DashboardView({initial}) {
             .then((res) => {
                 if (!cancelled && res && Array.isArray(res.courses)) {
                     setCourses(res.courses);
+                    setCountsKnown(true);
                 }
                 return null;
             })
@@ -424,11 +415,11 @@ export default function DashboardView({initial}) {
                         <span class="bft-dashboard-wave"><${WaveMark} size=${26} /></span>
                     </h1>
                     <div class="bft-dashboard-subline">
-                        <strong>${formatCount(totals.pending)}</strong>
+                        <strong>${countsknown ? formatCount(totals.pending) : '–'}</strong>
                         <span>${i18n.dashboard_subline_waiting || 'waiting'}</span>
                         <span class="bft-dashboard-dot">·</span>
                         <strong class=${totals.critical > 0 ? 'bft-overall-score-tone-critical' : ''}>
-                            ${formatCount(totals.critical)}
+                            ${countsknown ? formatCount(totals.critical) : '–'}
                         </strong>
                         <span>${i18n.dashboard_subline_critical || 'critical'}</span>
                         <span class="bft-dashboard-dot">·</span>
@@ -441,7 +432,7 @@ export default function DashboardView({initial}) {
                             // days site-scope. paused_aggregator emits in
                             // date order, so the last entry is the most recent.
                             const latest = events[events.length - 1];
-                            const head = fmtEventYmd(latest.date) + ' '
+                            const head = formatYmdDayMonth(latest.date) + ' '
                                 + fmtEventMin(latest.starttime) + '-'
                                 + fmtEventMin(latest.endtime);
                             return html`
@@ -487,9 +478,9 @@ export default function DashboardView({initial}) {
                 && insights
                 && (insights.bright_spot || insights.most_improved || insights.gentle_watch) && html`
                 <section class="bft-dashboard-insights">
-                    <div class="bft-dashboard-section-eyebrow">
+                    <h2 class="bft-dashboard-section-eyebrow">
                         ${i18n.dashboard_insights_title || 'Insights'}
-                    </div>
+                    </h2>
                     <div class="bft-insights-row">
                         ${insights.bright_spot && html`
                             <${InsightCard}
@@ -531,9 +522,9 @@ export default function DashboardView({initial}) {
 
             ${priorities.length > 0 && html`
                 <section class="bft-dashboard-priorities">
-                    <div class="bft-dashboard-section-eyebrow">
+                    <h2 class="bft-dashboard-section-eyebrow">
                         ${i18n.dashboard_priority_title || 'Grade now · picked for you'}
-                    </div>
+                    </h2>
                     ${gradenowError && html`<div class="bft-error" role="alert">${gradenowError}</div>`}
                     <div class="bft-priority-row">
                         ${priorities.map((sub, i) => html`
@@ -549,9 +540,9 @@ export default function DashboardView({initial}) {
             `}
 
             <section class="bft-dashboard-courses" ref=${coursesRef}>
-                <div class="bft-dashboard-section-eyebrow">
+                <h2 class="bft-dashboard-section-eyebrow">
                     ${i18n.dashboard_courses_title || 'Your courses'}
-                </div>
+                </h2>
                 ${coursesbody}
             </section>
 

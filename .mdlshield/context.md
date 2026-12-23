@@ -55,6 +55,10 @@ supports Moodle 4.5 through 5.2 on one branch, **with tables of its own** (ten, 
   for the dashboard). It follows the course's group mode and `moodle/site:accessallgroups`,
   never an activity's mode. A new read of ledger or rollup rows that bypasses it is a finding;
   a course capability alone is not enough.
+- **A refused activity has one decision point**, `local\grading\activity_access`: a read that lists or
+  opens submissions leaves out the activities whose own permissions, or whose hidden state, refuse
+  them to the viewer. The block's and the dashboard's totals are class rollups and still count them,
+  which is intended.
 - **A student's name has one decision point**, `local\grading\anonymity`: under anonymous marking a
   viewer without `mod/assign:viewblinddetails` gets "Participant N", a zero `userid` and the number in
   `blindid`. A read that names a student past it is a finding; showing the group is not (core does too).

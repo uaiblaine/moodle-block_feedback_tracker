@@ -95,6 +95,7 @@ The assignment's own **"Needs grading"** count (its grading summary and the *Req
 | Submitted by someone who can grade (a teacher using *Switch role*, a TA) | Not counted, unless *Exclude grader submissions* is turned off | Counted |
 | Enrolment suspended or ended | Dropped by a background sweep that runs every two hours, so it can still count for a while | Dropped at once |
 | Marked, not yet released, with *Stop the clock at release* on | Pending | No longer needs grading |
+| Activity hidden or closed to a teacher by its own permissions | Left out of that teacher's lists and their counts; the block's and the dashboard's totals still count it, because they are one figure for the whole class | Not shown |
 | Old rows an administrator dismissed with `cli/dismiss_legacy_pending.php` | Not counted | Still needs grading |
 | Scope | Every assignment in courses that have the block on the course page itself, visible courses only unless *Process hidden courses* is on | One assignment at a time |
 
@@ -120,6 +121,8 @@ The assignment's own **"Needs grading"** count (its grading summary and the *Req
 ## Settings
 
 All settings live under *Site administration → Plugins → Blocks → Feedback Flow* and are stored as `block_feedback_tracker/<name>`. Changing one that the figures depend on re-queues every course's summary for recomputation.
+
+A change to the academic calendar or to a *Calendar behaviour* setting measures again, in the background, the submissions that are waiting and the work graded inside the recent-statistics window (`trend_window_days`, 30 days by default). Work graded before that keeps the hours it already has.
 
 - **Scoring**: the five score weights `weight_compliance` (0.40), `weight_median` (0.25), `weight_critical` (0.15), `weight_pending` (0.10) and `weight_trend` (0.10), rescaled at read time when their sum is not close to 1; the goal `sla_goal_hours` (24 effective hours) or `sla_goal_days` (2 business days); the waiting-time bands `bucket_thresholds_eff` (24, 48, 120 hours) or `bucket_thresholds_days` (2, 5, 10 days); and the score bands `score_thresholds_band` (90, 70, 40).
 - **Calendar behaviour**: `excludeweekends`, `excludeholidays`, `excluderecesses` and `enablebusinesshours` (all on), `weekendmask` (Saturday and Sunday), `timezone` (the server's) and `grading_during_pause_mode` (clipped: time inside a pause never counts).
@@ -160,6 +163,12 @@ Redis alone changes nothing on these loads, because the session lock dominates; 
 about six times quicker. On the 500-course dashboard what remains is the grader priority list's own work on the
 server, about 500 ms.
 
+## Is the recompute keeping up?
+
+*Site administration > Reports > System status* shows a **Recomputes up to date** check. It warns when a waiting submission has
+gone three hours without an update (the task runs hourly) or a class summary has been queued for two (the queue is
+worked through every five minutes). Look at cron first, then at the *Performance* settings above.
+
 ## Capabilities
 
 | Capability | Context | Given by default to | What it allows |
@@ -190,11 +199,11 @@ The plugin reads `mod_assign` submissions, grades and marker allocations and kee
 | `block_feedback_tracker_queue` | A course group waiting to be recomputed | None | Recomputed, within five minutes |
 | `block_feedback_tracker_cday` | A calendar exception: holiday, recess, closure or optional day | The administrator who last edited it (`usermodified`) | Removed in the calendar editor, or its date is older than `purge_inactive_after_days` (730) |
 | `block_feedback_tracker_chours` | One weekly business-hours slot | The administrator who last edited it (`usermodified`) | Replaced in the calendar editor |
-| `block_feedback_tracker_cpause` | A manual pause window of the site, a course or a group | The user who last edited it (`usermodified`) | Removed in the calendar editor, or it ended more than `purge_inactive_after_days` ago |
+| `block_feedback_tracker_cpause` | A manual pause window of the site, a course or a group | The user who last edited it (`usermodified`) | Removed in the calendar editor, its course is deleted, or it ended more than `purge_inactive_after_days` ago |
 | `block_feedback_tracker_log` | One recompute: reason, rows affected, start and end | The user who triggered it (`triggeredby`) | 90 days |
 | `block_feedback_tracker_bfcursor` | How far the history backfill has read one course | None | The course is deleted |
 
-Removing the block from a course keeps that course's rows unless `removal_cleanup_active` is on; then they are deleted after the grace period (`removal_grace_seconds`, or the recycle bin's retention). The data reset (`pages/reset.php`, `cli/reset.php`) deletes every measurement table and keeps the calendar and the audit log. The plugin also stores two user preferences, `block_feedback_tracker_dashboard_collapsed` and `block_feedback_tracker_report_collapsed` (whether the dashboard's and the report's top panels are collapsed).
+Removing the block from a course keeps that course's rows unless `removal_cleanup_active` is on; then they are deleted after the grace period (`removal_grace_seconds`, or the recycle bin's retention). Turning the setting off during that period keeps them. The data reset (`pages/reset.php`, `cli/reset.php`) deletes every measurement table and keeps the calendar and the audit log. The plugin also stores two user preferences, `block_feedback_tracker_dashboard_collapsed` and `block_feedback_tracker_report_collapsed` (whether the dashboard's and the report's top panels are collapsed).
 
 Everything above is covered by the Privacy API. A data request exports, per course, the user's submission cycles, the marker slots on their work, the cycles and slots where they were the allocated marker, and, at site level, the calendar rows and recomputes they are recorded against, plus both preferences. A deletion request deletes the student's cycles and slots; for a marker it clears `allocmarkerid` and deletes the slots they held, keeping the students' rows; for the calendar and the audit log it clears the user id and keeps the row. The course summaries hold no user and are recomputed from what remains.
 

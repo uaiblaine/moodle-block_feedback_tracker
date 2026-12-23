@@ -28,6 +28,7 @@ namespace block_feedback_tracker\task;
 
 use block_feedback_tracker\local\audit\recompute_log;
 use block_feedback_tracker\local\sla\expired_rollups;
+use block_feedback_tracker\local\sla\graded_recomputer;
 use block_feedback_tracker\local\sla\pending_recomputer;
 use block_feedback_tracker\local\sla\process_memos;
 
@@ -37,6 +38,9 @@ use block_feedback_tracker\local\sla\process_memos;
  * First it queues the rollups not recomputed for a day that still carry
  * figures of the statistics window, so a class with nothing pending loses
  * them as its graded work leaves the window; see {@see expired_rollups}.
+ *
+ * Next it measures recently graded work again where the academic calendar has
+ * changed since; see {@see graded_recomputer}.
  *
  * Then it moves pending submissions between SLA buckets as their effective
  * waiting time accrues. Without it, a pending submission banded excellent
@@ -48,7 +52,7 @@ use block_feedback_tracker\local\sla\process_memos;
 class recompute_pending extends \core\task\scheduled_task {
     /** Default soft time cap (seconds). */
     public const DEFAULT_TIME_CAP = 50;
-    /** Default batch size per run. */
+    /** Default size of one batch of pending rows. */
     public const DEFAULT_BATCH_SIZE = 1000;
 
     /**
@@ -61,7 +65,9 @@ class recompute_pending extends \core\task\scheduled_task {
     }
 
     /**
-     * Queue one batch of expired rollups and re-compute one of stale pending rows.
+     * Queue one batch of expired rollups, then re-compute the graded rows a
+     * calendar change left behind and the stale pending rows, batch after batch
+     * until none is left or the time cap is reached.
      *
      * @return void
      */
@@ -69,23 +75,37 @@ class recompute_pending extends \core\task\scheduled_task {
         process_memos::reset();
         $started = time();
         $timecap = (int) (get_config('block_feedback_tracker', 'drain_time_cap_seconds') ?: self::DEFAULT_TIME_CAP);
-        $batchsize = (int) (get_config('block_feedback_tracker', 'pending_batch_size') ?: self::DEFAULT_BATCH_SIZE);
+        $batchsize = max(1, (int) (get_config('block_feedback_tracker', 'pending_batch_size') ?: self::DEFAULT_BATCH_SIZE));
 
         /* First, because it only queues: after a pending pass that used up the
          * time cap it would never run. */
         $drain = (int) (get_config('block_feedback_tracker', 'recompute_batch_size') ?: drain_queue::DEFAULT_BATCH_SIZE);
         $expired = expired_rollups::enqueue($drain * expired_rollups::DRAINS_FILLED, $started + $timecap);
 
-        $result = pending_recomputer::recompute_stale($batchsize, max(1, $timecap - (time() - $started)));
+        /* At most half of what is left, so a changed calendar cannot starve the
+         * waiting times: what it does not reach, the next hour does. */
+        $regraded = graded_recomputer::recompute_stale(
+            $batchsize,
+            time() + intdiv(max(2, $timecap - (time() - $started)), 2)
+        );
 
-        if ($result['count'] > 0 || $expired > 0) {
+        $count = 0;
+        $tuples = 0;
+        do {
+            $result = pending_recomputer::recompute_stale($batchsize, max(1, $timecap - (time() - $started)));
+            $count += $result['count'];
+            $tuples += $result['tuples'];
+        } while ($result['count'] >= $batchsize && time() - $started < $timecap);
+
+        if ($count > 0 || $expired > 0 || $regraded > 0) {
             recompute_log::record(
                 recompute_log::REASON_DAILY_PENDING,
-                $result['count'],
+                $count,
                 null,
                 [
-                    'tuples_enqueued' => $result['tuples'],
+                    'tuples_enqueued' => $tuples,
                     'expired_enqueued' => $expired,
+                    'graded_recomputed' => $regraded,
                     'took_ms' => (time() - $started) * 1000,
                 ],
                 $started,

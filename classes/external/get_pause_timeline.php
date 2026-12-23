@@ -27,6 +27,8 @@ declare(strict_types=1);
 namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\calendar\academic_time;
+use block_feedback_tracker\local\grading\activity_access;
+use block_feedback_tracker\local\plaintext;
 use block_feedback_tracker\local\sla\group_access;
 use core_external\external_api;
 use core_external\external_function_parameters;
@@ -78,8 +80,12 @@ class get_pause_timeline extends external_api {
         /* The course capability is not enough on its own: submission ids are
          * sequential, so without the group gate a separate-groups teacher can
          * enumerate them and read timings for groups they cannot see. Every
-         * other per-submission read surface goes through group_access. */
-        if (!group_access::can_see_group((int) $sub->courseid, (int) $USER->id, (int) $sub->groupid)) {
+         * other per-submission read surface goes through group_access, and
+         * leaves out the activities refused to the viewer. */
+        if (
+            !group_access::can_see_group((int) $sub->courseid, (int) $USER->id, (int) $sub->groupid)
+            || activity_access::is_refused((int) $sub->cmid, (int) $USER->id)
+        ) {
             throw new \required_capability_exception(
                 $context,
                 'block/feedback_tracker:viewresponsiveness',
@@ -111,7 +117,7 @@ class get_pause_timeline extends external_api {
                 'timeend'    => (int) $p['timeend'],
                 'scopelevel' => $p['scopelevel'] !== null ? (string) $p['scopelevel'] : null,
                 'scopeid'    => $p['scopeid'] !== null ? (int) $p['scopeid'] : null,
-                'note'       => $p['note'] !== null ? (string) $p['note'] : null,
+                'note'       => $p['note'] !== null ? plaintext::format((string) $p['note'], $context) : null,
             ];
         }
 

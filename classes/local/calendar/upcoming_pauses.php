@@ -57,6 +57,13 @@ class upcoming_pauses {
     private const LOOKBACK_DAYS = 366;
 
     /**
+     * How far ahead to scan for day-type rows, so the end of a span entered day
+     * by day is its last day and not the edge of the scan. What is announced is
+     * decided by {@see self::is_visible()}, never by this bound.
+     */
+    private const LOOKAHEAD_DAYS = 366;
+
+    /**
      * Scheduled pauses visible now for a (course, group), soonest first.
      *
      * @param int $courseid Course context for manual-pause scoping; 0 for site-wide.
@@ -260,7 +267,7 @@ class upcoming_pauses {
         $from = (new \DateTimeImmutable('@' . $now))->setTimezone($tz)
             ->modify('-' . self::LOOKBACK_DAYS . ' days');
         $to = (new \DateTimeImmutable('@' . $now))->setTimezone($tz)
-            ->modify('+' . self::LEAD_DAYS . ' days');
+            ->modify('+' . self::LOOKAHEAD_DAYS . ' days');
         $fromymd = (int) $from->format('Ymd');
         $toymd = (int) $to->format('Ymd');
 
