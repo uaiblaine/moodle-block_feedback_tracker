@@ -389,6 +389,37 @@ final class stylesheet_contract_test extends \basic_testcase {
     }
 
     /**
+     * A table cell the wide layout gives no line height, for the chart in it,
+     * gets one back where the table becomes cards: a row with no chart would
+     * otherwise be as thin as its padding.
+     *
+     * @return void
+     */
+    public function test_card_rows_keep_a_line_height(): void {
+        $css = (string) file_get_contents(__DIR__ . '/../../styles.css');
+        preg_match_all('/^@media \(max-width: \d+px\) \{.*?^\}/ms', $css, $blocks);
+        $wide = str_replace($blocks[0], '', $css);
+        $cells = [];
+        foreach (['components/CoursesTable.js', 'views/PendingReportView.js'] as $file) {
+            $js = (string) file_get_contents(__DIR__ . '/../../amd/src/' . $file);
+            preg_match_all('/<td class="([^"]+)"/', $js, $tds);
+            $cells = array_merge($cells, preg_split('/\s+/', implode(' ', $tds[1])));
+        }
+        $flat = array_filter(
+            array_unique($cells),
+            static fn(string $class): bool => preg_match('/\.' . $class . ' \{[^}]*line-height: 0;/', $wide) === 1
+        );
+        $this->assertSame(['bft-courses-spark'], array_values($flat), 'Precondition: the flat cell was found.');
+        foreach ($flat as $class) {
+            $this->assertMatchesRegularExpression(
+                '/\.' . $class . ' \{[^}]*line-height: (?!0;)/',
+                implode("\n", $blocks[0]),
+                $class
+            );
+        }
+    }
+
+    /**
      * Every page that prints a header puts the stylesheet's scope class on
      * its body before the header: styles.css applies only inside
      * .block-feedback-tracker, so a page without it renders unstyled.
