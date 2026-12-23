@@ -45,9 +45,14 @@ use block_feedback_tracker\local\sla\retention;
  *  - The reconciler's row-creating sweeps read the same
  *    {@see retention::cutoff()}, so they do not recreate what is deleted here.
  *
- * The rollup is not re-enqueued afterwards: every statistical window is 30
- * days and the retention floor is 30 days, so no pruned row could have been
- * contributing to a displayed figure. The report's all-time Graded tab does
+ * The rollup is not re-enqueued here, because a deletion is not what ages a
+ * figure: a row leaves the statistics window by its response time, whether or
+ * not it is still stored, and the hourly task recomputes each class that still
+ * carries windowed figures once a day
+ * ({@see \block_feedback_tracker\local\sla\expired_rollups}). That bounds how
+ * long a class's figures can outlive the rows they came from. With a
+ * `trend_window_days` longer than the retention window, those figures shrink
+ * to the rows kept. The report's all-time Graded tab does
  * shrink to the window, as the setting's description states.
  */
 class prune_ledger extends \core\task\scheduled_task {

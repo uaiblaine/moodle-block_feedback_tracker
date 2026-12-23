@@ -435,6 +435,12 @@ standalone lowercase comment.
 - `block_feedback_tracker_group` is a **materialized** rollup: after changing
   any rollup computation, existing rows stay stale until recomputed — run
   `cli/recompute_all.php` (or let `drain_queue` process re-enqueued tuples).
+- A rollup column computed over a time window changes with no event. The hourly
+  `recompute_pending` queues, through `local\sla\expired_rollups`, each tuple
+  not recomputed for a day that still carries one. A new windowed column must
+  be null (or 0) when its window is empty, and is added to that query when it
+  can hold a value while the ones listed there do not; otherwise a finished
+  class keeps it for ever, or is queued every day.
 
 ### Upgrade savepoints
 
@@ -785,6 +791,28 @@ history of overrides and extensions.
   one user; `group_deleted` queues one `reattribute_users` task for the
   course and group (core's duplicate check), which walks the users whose rows
   reported under the group in pages, with no ceiling.
+
+## Anonymous marking (`local/grading/anonymity.php`)
+
+`anonymity` is the one rule for naming a student: it mirrors
+`assign::is_blind_marking()` and `assign::fullname()`, so without
+`mod/assign:viewblinddetails` a viewer gets "Participant N" until the
+identities are revealed.
+
+- **A surface that names a student goes through `anonymity::identities()`**,
+  never `fullname()` on a ledger row. An anonymous row carries `userid` 0 and
+  the number in `blindid`; a named one the other way round. No other field may
+  carry the id.
+- **A search, a sort or a filter over `{user}` leaves out the activities of
+  `anonymity::hidden_in_course()`**, tie-breaks included: a match or a position
+  names the student as well as a column does.
+- **Grade links name the student through `graderUrl()` and
+  `grader_filters::open()`.** Under anonymity a user id is refused, even beside
+  a valid number: any answer that depends on both says whose number it is.
+- Missing numbers are created here, for the listed rows, under a lock. Core's
+  `get_uniqueid_for_user()` writes `$SESSION->activegroup`, which a service
+  declared `readonlysession` must not, and numbers the whole class.
+- Groups stay visible, because core shows them under anonymous marking.
 
 ## Submission-status scope (submitted-only)
 
