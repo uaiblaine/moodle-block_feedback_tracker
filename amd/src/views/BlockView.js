@@ -49,16 +49,17 @@ const CACHE_TTL_SECONDS = 900;
 const CACHE_PREFIX = 'bft-resp-v2-';
 
 /**
- * Build the sessionStorage key for one (course, calver, session, sort) tuple.
+ * Build the sessionStorage key for one (course, calver, session, groups, sort) tuple.
  *
  * @param {number} courseid
  * @param {number} calver    Calendar version (invalidates on calendar saves).
  * @param {string} sesskey   Moodle session key (per-user, per-session scope).
+ * @param {string} scope     Stamp of the groups the viewer may see (invalidates when one is lost).
  * @param {string} sort
  * @returns {string}
  */
-const cacheKey = (courseid, calver, sesskey, sort) =>
-    CACHE_PREFIX + courseid + '-' + calver + '-' + sesskey + '-' + sort;
+const cacheKey = (courseid, calver, sesskey, scope, sort) =>
+    CACHE_PREFIX + courseid + '-' + calver + '-' + sesskey + '-' + scope + '-' + sort;
 
 /**
  * Read a cached page set. Returns null when absent, unparseable, or storage
@@ -178,7 +179,7 @@ const upcomingFromGroups = (groups) => {
  * Top-level block view.
  *
  * @param {object} props
- * @param {object} props.initial  Mount-point payload: {courseid, calver,
+ * @param {object} props.initial  Mount-point payload: {courseid, calver, scope,
  *                                lastsynced, i18n, config}. groups ships empty —
  *                                the view loads them lazily via the WS.
  * @returns {object} vnode
@@ -190,6 +191,7 @@ export default function BlockView({initial}) {
     const config = initial.config || {};
     const courseid = Number(initial.courseid) || 0;
     const calver = Number(initial.calver) || 0;
+    const scope = String(initial.scope || '');
 
     const sesskey = (typeof M !== 'undefined' && M.cfg && M.cfg.sesskey) || '';
 
@@ -321,7 +323,7 @@ export default function BlockView({initial}) {
             if (result.lastsynced) {
                 setLastsynced(Number(result.lastsynced) || 0);
             }
-            writeCache(cacheKey(courseid, calver, sesskey, srt), {
+            writeCache(cacheKey(courseid, calver, sesskey, scope, srt), {
                 groups: newgroups,
                 offset: newoffset,
                 hasmore: more,
@@ -378,7 +380,7 @@ export default function BlockView({initial}) {
     const startSequence = (srt, force) => {
         sortRef.current = srt;
         if (!force) {
-            const cached = readCache(cacheKey(courseid, calver, sesskey, srt));
+            const cached = readCache(cacheKey(courseid, calver, sesskey, scope, srt));
             if (cached && (Date.now() / 1000 - (Number(cached.lastsynced) || 0)) < CACHE_TTL_SECONDS) {
                 // Supersede any in-flight load and adopt the cached pages.
                 callIdRef.current++;

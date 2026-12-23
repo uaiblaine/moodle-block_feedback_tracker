@@ -1371,9 +1371,9 @@ class submission_ledger {
         $settled = [];
         $rows = $DB->get_records(
             'block_feedback_tracker_sub',
-            ['courseid' => $courseid, 'userid' => $userid, 'iscurrent' => 1],
+            ['courseid' => $courseid, 'userid' => $userid],
             '',
-            'id, cmid, attemptnumber, islatest, teamgroupid, timegraded, timemarked, timedismissed'
+            'id, cmid, attemptnumber, islatest, iscurrent, teamgroupid, timegraded, timemarked, timedismissed'
         );
         foreach ($rows as $row) {
             $cmid = (int) $row->cmid;
@@ -1381,10 +1381,17 @@ class submission_ledger {
                 continue;
             }
             $attempt = $cmid . ':' . (int) $row->attemptnumber;
-            if ($teams[$cmid] !== null && (int) $row->teamgroupid === $teams[$cmid]) {
+            // An earlier cycle is history whatever its team: the writer would rewrite it once the open one is gone.
+            $past = (int) $row->iscurrent === 0;
+            if (!$past && $teams[$cmid] !== null && (int) $row->teamgroupid === $teams[$cmid]) {
                 $settled[$attempt] = true;
-            } else if ($row->timegraded !== null || $row->timedismissed !== null) {
-                $answered[$attempt] = max((int) $row->timegraded, (int) $row->timemarked, (int) $row->timedismissed);
+            } else if ($past || $row->timegraded !== null || $row->timedismissed !== null) {
+                $answered[$attempt] = max(
+                    $answered[$attempt] ?? 0,
+                    (int) $row->timegraded,
+                    (int) $row->timemarked,
+                    (int) $row->timedismissed
+                );
             } else if ((int) $row->islatest === 1) {
                 $moved[] = (int) $row->id;
             }
@@ -1399,6 +1406,9 @@ class submission_ledger {
 
     /**
      * Write one member's rows for what their teams have already handed in.
+     *
+     * Nothing older than {@see retention::cutoff()}, the reconciler's rule too:
+     * retention may have deleted that row.
      *
      * @param int $courseid
      * @param int $userid
@@ -1433,8 +1443,8 @@ class submission_ledger {
         [$gsql, $gparams] = $DB->get_in_or_equal(array_values(array_unique($teams)), SQL_PARAMS_NAMED, 'gr');
         $handins = $DB->get_records_select(
             'assign_submission',
-            "assignment $asql AND groupid $gsql AND userid = 0 AND latest = 1 AND status = :status",
-            $aparams + $gparams + ['status' => submission_status::SUBMITTED],
+            "assignment $asql AND groupid $gsql AND userid = 0 AND latest = 1 AND status = :status AND timemodified >= :floor",
+            $aparams + $gparams + ['status' => submission_status::SUBMITTED, 'floor' => retention::cutoff() ?? 0],
             'id ASC',
             'id, assignment, groupid, attemptnumber, timemodified'
         );

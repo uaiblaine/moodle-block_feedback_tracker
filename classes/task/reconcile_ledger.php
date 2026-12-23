@@ -29,6 +29,7 @@ namespace block_feedback_tracker\task;
 use block_feedback_tracker\local\audit\recompute_log;
 use block_feedback_tracker\local\sla\course_access;
 use block_feedback_tracker\local\sla\dirty_queue;
+use block_feedback_tracker\local\sla\gradebook_response;
 use block_feedback_tracker\local\sla\grading_state;
 use block_feedback_tracker\local\sla\process_memos;
 use block_feedback_tracker\local\sla\retention;
@@ -394,13 +395,15 @@ class reconcile_ledger extends \core\task\scheduled_task {
      *
      * @param string $template Probe SQL with {@see self::WINDOW_TOKEN} where the `id IN (...)` predicate goes.
      * @param array $params Probe parameters (never prefixed `w`, which the window uses).
+     * @param callable|null $keep Takes one row, returns whether it is repaired; for what SQL cannot tell alike everywhere.
      * @return callable Takes one window (array), returns the rows queued for repair (int).
      */
-    private function repair_probe(string $template, array $params): callable {
+    private function repair_probe(string $template, array $params, ?callable $keep = null): callable {
         global $DB;
-        return function (array $window) use ($DB, $template, $params): int {
+        return function (array $window) use ($DB, $template, $params, $keep): int {
             [$wsql, $wparams] = $DB->get_in_or_equal(array_keys($window), SQL_PARAMS_NAMED, 'w');
             $rows = $DB->get_records_sql(str_replace(self::WINDOW_TOKEN, $wsql, $template), $wparams + $params);
+            $rows = $keep === null ? $rows : array_filter($rows, $keep);
             $this->buffer_repairs($rows);
             return count($rows);
         };
@@ -868,7 +871,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
             ),
             $this->repair_probe(
                 "SELECT l.id, l.cmid, l.courseid, l.userid, l.attemptnumber, l.groupid,
-                        l.teamgroupid, a.teamsubmission AS isteam
+                        l.teamgroupid, a.teamsubmission AS isteam, gg.finalgrade,
+                        CASE WHEN gg.finalgrade IS NULL THEN gg.feedback ELSE NULL END AS feedback
                    FROM {block_feedback_tracker_sub} l
                    JOIN {assign} a ON a.id = l.iteminstance
                    JOIN {grade_items} gi
@@ -880,7 +884,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
                   WHERE l.id " . self::WINDOW_TOKEN . "
                     AND gg.overridden > l.timesubmitted
                     AND gi.gradetype <> :typenone
-                    AND (gg.finalgrade IS NOT NULL OR TRIM(gg.feedback) <> '')
+                    AND (gg.finalgrade IS NOT NULL OR gg.feedback IS NOT NULL)
                     AND (gg.hidden = 0 OR (gg.hidden > 1 AND gg.hidden <= :nowgrade))
                     AND (gi.hidden = 0 OR (gi.hidden > 1 AND gi.hidden <= :nowitem))
                ORDER BY l.id ASC",
@@ -890,7 +894,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
                     'typenone' => GRADE_TYPE_NONE,
                     'nowgrade' => $now,
                     'nowitem' => $now,
-                ]
+                ],
+                static fn(\stdClass $row): bool => gradebook_response::holds_response($row->finalgrade, $row->feedback)
             )
         );
         $this->flush_repairs($key);

@@ -68,5 +68,22 @@ function xmldb_block_feedback_tracker_upgrade($oldversion) {
         upgrade_block_savepoint(true, 2025100613, 'feedback_tracker');
     }
 
+    if ($oldversion < 2025100623) {
+        /* A holiday or recess set not to pause the clock no longer opens a
+         * weekend. A new calendar version has recent answered work measured
+         * under that rule; a site where both pause it has nothing to correct. */
+        foreach (['excludeholidays', 'excluderecesses'] as $name) {
+            $value = get_config('block_feedback_tracker', $name);
+            if ($value !== false && !in_array((string) $value, ['1', 'on', 'true'], true)) {
+                $calver = (int) (get_config('block_feedback_tracker', 'calver') ?: 1) + 1;
+                set_config('calver', (string) $calver, 'block_feedback_tracker');
+                set_config('sitecalver', (string) $calver, 'block_feedback_tracker');
+                break;
+            }
+        }
+
+        upgrade_block_savepoint(true, 2025100623, 'feedback_tracker');
+    }
+
     return true;
 }

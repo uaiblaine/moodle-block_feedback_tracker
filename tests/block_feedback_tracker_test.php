@@ -89,4 +89,44 @@ final class block_feedback_tracker_test extends \advanced_testcase {
         $this->assertContains('block', $classes);
         $this->assertContains('block-feedback-tracker', $classes);
     }
+
+    /**
+     * The pages the browser keeps are keyed on the groups the viewer may see now, so losing one leaves them behind.
+     *
+     * @return void
+     */
+    public function test_a_lost_group_changes_the_key_of_the_kept_pages(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $plugin = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $course = $this->getDataGenerator()->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $teacher = $plugin->create_user_in_role((int) $course->id, 'teacher');
+        $groups = [];
+        foreach (['one', 'two'] as $key) {
+            $groups[$key] = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+            groups_add_member($groups[$key], $teacher);
+        }
+        $this->setUser($teacher);
+
+        $first = $this->scope_on($course);
+        $this->assertSame($first, $this->scope_on($course), 'Control: the same groups, the same key.');
+        groups_remove_member($groups['two'], $teacher);
+        $this->assertNotSame($first, $this->scope_on($course));
+
+        $source = file_get_contents($CFG->dirroot . '/blocks/feedback_tracker/amd/src/views/BlockView.js');
+        $this->assertStringContainsString("sesskey + '-' + scope + '-' + sort", $source);
+        $this->assertSame(2, substr_count($source, '(cacheKey(courseid, calver, sesskey, scope, srt)'));
+    }
+
+    /**
+     * The stamp of the viewer's groups in the block's payload.
+     *
+     * @param \stdClass $course
+     * @return string
+     */
+    private function scope_on(\stdClass $course): string {
+        \block_feedback_tracker\local\sla\process_memos::reset();
+        $this->assertSame(1, preg_match('~data-bft-init>(.*?)</script>~s', $this->content_on($course), $match));
+        return json_decode($match[1], true, 512, JSON_THROW_ON_ERROR)['scope'];
+    }
 }

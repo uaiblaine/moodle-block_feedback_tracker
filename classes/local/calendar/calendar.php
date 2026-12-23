@@ -66,12 +66,31 @@ class calendar {
     }
 
     /**
-     * Increment and persist the calendar version. Returns the new value.
+     * The calendar version of the last change that reached every course.
+     *
+     * Answered work measured under an earlier one is measured again. A pause of
+     * one course or group moves {@see self::current_version()} alone, because
+     * the caches are keyed on it, and has its own rows marked instead
+     * ({@see \block_feedback_tracker\task\remeasure_scope}).
      *
      * @return int
      */
-    public static function bump_version(): int {
+    public static function site_version(): int {
+        $v = get_config('block_feedback_tracker', 'sitecalver');
+        return $v === false ? self::current_version() : (int) $v;
+    }
+
+    /**
+     * Increment and persist the calendar version. Returns the new value.
+     *
+     * @param bool $everywhere Whether the change reaches every course.
+     * @return int
+     */
+    public static function bump_version(bool $everywhere = true): int {
         $next = self::current_version() + 1;
+        if ($everywhere || get_config('block_feedback_tracker', 'sitecalver') === false) {
+            set_config('sitecalver', (string) ($everywhere ? $next : $next - 1), 'block_feedback_tracker');
+        }
         set_config('calver', (string) $next, 'block_feedback_tracker');
         return $next;
     }
