@@ -334,33 +334,54 @@ final class js_php_lockstep_test extends \advanced_testcase {
     }
 
     /**
-     * Where the report's table becomes cards its headers are clipped, so there,
-     * and only there, the sort lists show and the headers' buttons leave the
-     * tab order. Both read one list of columns, and every label ships.
+     * Where a table becomes cards its headers are clipped, so there, and only
+     * there, the sort lists show and the headers' buttons leave the tab order.
+     * The card layouts come from the stylesheet, so a new one is asked too.
      *
      * @return void
      */
-    public function test_the_card_layout_can_be_sorted(): void {
+    public function test_every_card_layout_can_be_sorted(): void {
         $css = (string) file_get_contents(__DIR__ . '/../../styles.css');
-        $table = preg_quote(':where(.block-feedback-tracker) .bft-report-table', '/');
-        $this->assertSame(1, preg_match("/@media \(max-width: \d+px\) \{(?:(?!\n\}).)*?$table thead \{.*?\n\}/s", $css, $cards));
-        $hidden = "/\.bft-report-table thead \.bft-th-sortable-btn \{\s*visibility: hidden;/";
-        $this->assertMatchesRegularExpression($hidden, $cards[0]);
-        $this->assertMatchesRegularExpression('/\.bft-report-sort \{\s*display: flex;/', $cards[0]);
-        $wide = str_replace($cards[0], '', $css);
-        $this->assertDoesNotMatchRegularExpression($hidden, $wide);
-        $this->assertMatchesRegularExpression('/\.bft-report-sort \{\s*display: none;/', $wide);
+        preg_match_all('/^@media \(max-width: \d+px\) \{.*?^\}/ms', $css, $blocks);
+        $layouts = [];
+        foreach ($blocks[0] as $block) {
+            if (preg_match('/\.(bft-[a-z-]+) thead \{[^}]*clip: rect/', $block, $table)) {
+                $layouts[$table[1]] = $block;
+            }
+        }
+        $this->assertSame(['bft-report-table', 'bft-courses-table'], array_keys($layouts), 'Precondition: both were found.');
+        $wide = str_replace($blocks[0], '', $css);
+        $this->assertMatchesRegularExpression('/^\S+ \.bft-card-sort \{\s*display: none;/m', $wide);
+        foreach ($layouts as $table => $block) {
+            $hidden = "/\.$table thead \.bft-th-sortable-btn \{\s*visibility: hidden;/";
+            $this->assertMatchesRegularExpression($hidden, $block, $table);
+            $this->assertDoesNotMatchRegularExpression($hidden, $wide, $table);
+            $this->assertMatchesRegularExpression('/\.bft-card-sort \{\s*display: flex;/', $block, $table);
+        }
+    }
 
-        $view = $this->amd_source('views/PendingReportView.js');
-        $this->assertStringContainsString('<${ReportSort} columns=${sortcolumns} sort=${serverSort} order=${sortOrder}', $view);
-        $this->assertStringContainsString('${sortcolumns.map((column) =>', $view);
-        $this->assertStringContainsString('aria-label=${label}', $view, 'The header is named without its button.');
-
+    /**
+     * Both sortable tables hand the card layout's control and their headers one
+     * list of columns, name each header without its button, and ship every label.
+     *
+     * @return void
+     */
+    public function test_the_card_sort_reads_the_columns_of_the_table(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        preg_match_all('/\bi18n\.([a-z0-9_]+)/', $this->amd_source('components/ReportSort.js'), $reads);
+        preg_match_all('/\bi18n\.([a-z0-9_]+)/', $this->amd_source('components/CardSort.js'), $reads);
         $this->assertCount(5, $reads[1], 'Precondition: the control\'s reads were found.');
-        $shipped = array_merge(bootstrap::i18n_bundle(), bootstrap::pending_report_i18n());
-        $this->assertSame([], array_values(array_diff($reads[1], array_keys($shipped))));
+        $surfaces = [
+            'views/PendingReportView.js' => bootstrap::pending_report_i18n(),
+            'components/CoursesTable.js' => bootstrap::dashboard_i18n(),
+        ];
+        foreach ($surfaces as $file => $labels) {
+            $js = $this->amd_source($file);
+            $this->assertStringContainsString('<${CardSort} columns=${sortcolumns} ', $js, $file);
+            $this->assertStringContainsString('${sortcolumns.map((column) =>', $js, $file);
+            $this->assertMatchesRegularExpression('/<th scope="col"\s+aria-label=\$\{label\}/', $js, $file);
+            $shipped = array_keys(bootstrap::i18n_bundle() + $labels);
+            $this->assertSame([], array_values(array_diff($reads[1], $shipped)), $file);
+        }
     }
 }

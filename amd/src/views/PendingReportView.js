@@ -43,11 +43,11 @@
 
 import {html, useState, useEffect, useRef} from 'block_feedback_tracker/lib/preact';
 import Badge from 'block_feedback_tracker/components/Badge';
+import CardSort from 'block_feedback_tracker/components/CardSort';
 import GradeLink from 'block_feedback_tracker/components/GradeLink';
 import ResponsivenessModule from 'block_feedback_tracker/components/ResponsivenessModule';
 import AcademicDaysStrip from 'block_feedback_tracker/components/AcademicDaysStrip';
 import StatusDistributionBar from 'block_feedback_tracker/components/StatusDistributionBar';
-import ReportSort from 'block_feedback_tracker/components/ReportSort';
 import Skeleton from 'block_feedback_tracker/components/Skeleton';
 import RetryNotice from 'block_feedback_tracker/components/RetryNotice';
 import ScheduledPauses from 'block_feedback_tracker/components/ScheduledPauses';
@@ -774,7 +774,7 @@ export default function PendingReportView({initial}) {
                         </select>
                     </label>
                 `}
-                <${ReportSort} columns=${sortcolumns} sort=${serverSort} order=${sortOrder}
+                <${CardSort} columns=${sortcolumns} sort=${serverSort} order=${sortOrder} defaultkey="longestwait"
                     onSort=${handleSort} onOrder=${handleOrder} i18n=${i18n} />
                 <div class="bft-report-controls-spacer"></div>
                 <input type="search"
