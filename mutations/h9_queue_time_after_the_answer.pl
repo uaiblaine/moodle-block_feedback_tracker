@@ -1,1 +1,1 @@
-s/if \(\$timegraded !== null && \$allocated >= \$timegraded\) \{/if (false) {/;
+s/if \(\$timegraded !== null && \$allocated > \$timegraded\) \{/if (false) {/;
