@@ -50,7 +50,7 @@ final class process_memos_test extends \basic_testcase {
     private const MEMOS = [
         course_access::class => ['memo', 'allmemo'],
         dashboard_scope::class => ['coursememo'],
-        group_access::class => ['memo'],
+        group_access::class => ['memo', 'unnamedmemo'],
         group_resolver::class => ['memo'],
         submission_ledger::class => ['hasallocationtable', 'skipsubmittermemo'],
         business_hours_lookup::class => ['memo'],
