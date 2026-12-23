@@ -1036,7 +1036,8 @@ without one.
 - A service that names a group asks `group_access::unnamed_group_ids()` too: a
   group core hides from the viewer is shown by its number
   (`responsiveness_payload::fallback_group_name()`), its order included. The
-  figures and rows of that group stay, unrestricted or not.
+  figures and rows of that group stay, unrestricted or not. Every file that reads
+  group records asks it or has its reason in `hidden_group_names_test`.
 - A cached answer built from what a viewer may see carries that in its key
   (`dashboard_scope::digest()`, or the visible groups), or it outlives a lost
   course or group.

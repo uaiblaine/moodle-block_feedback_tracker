@@ -67,6 +67,8 @@ The pending-grading report for one course or group. The score card adds how many
 
 While an assignment is marked anonymously (*Anonymous submissions* on, identities not revealed yet), its students are listed here, on the group drill-down and in the dashboard's "Grade now" list as "Participant N", with the assignment's own numbers, unless the viewer holds `mod/assign:viewblinddetails`. A name search does not find those rows, and sorting by student places them after the named ones, by number. As in the assignment, the student's group is still shown.
 
+A group hidden from the viewer keeps its figures and its rows but is named by its number, "Group #42", on the block, here, on the drill-down and in the dashboard's "Grade now" and insights. The rule is core's: a holder of `moodle/course:viewhiddengroups` (teachers and managers by default) reads every name; anybody else reads the names of the visible groups and of their own groups whose membership members may see.
+
 ## What counts as a response
 
 The clock stops when the teacher's response is **recorded for the student**: a mark saved in the assignment, or a grade the student can see in the gradebook. For activities that use marking workflow, whether an unreleased mark already counts is an admin setting (see *What counts as pending* below). Two things follow, and both are worth knowing before you read the numbers.
