@@ -48,6 +48,15 @@ use block_feedback_tracker\local\calendar\day_counter;
  */
 class pending_recomputer {
     /**
+     * Seconds after which a waiting time is taken again: half the task's hour.
+     *
+     * A run stamps its rows some way into itself, later the more it had to do
+     * before them, so an hour here would leave the rows of a slow run for the
+     * run after the next.
+     */
+    private const STALE_AFTER = 1800;
+
+    /**
      * The rows this class keeps current: the live hand-ins still waiting. One
      * with no submission date has no waiting time to compute.
      */
@@ -86,7 +95,7 @@ class pending_recomputer {
         $now = $now ?? time();
         $calver = calendar::current_version();
         $deadline = $now + $timecap;
-        $stalecutoff = $now - 3600;
+        $stalecutoff = $now - self::STALE_AFTER;
 
         $rows = $DB->get_records_sql(
             "SELECT id, courseid, groupid, timesubmitted

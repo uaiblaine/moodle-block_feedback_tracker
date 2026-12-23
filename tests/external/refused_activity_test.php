@@ -216,4 +216,22 @@ final class refused_activity_test extends \advanced_testcase {
 
         $this->assert_activities(['refused', 'open'], $teacher);
     }
+
+    /**
+     * A role given in the activity itself can take the right away with no override there.
+     *
+     * @return void
+     */
+    public function test_a_role_given_in_the_activity_leaves_it_out(): void {
+        $teacher = $this->generator()->create_user_in_role((int) $this->course->id, 'editingteacher');
+        $colleague = $this->generator()->create_user_in_role((int) $this->course->id, 'editingteacher');
+        $roleid = create_role('No grading here', 'nogradinghere', '');
+        assign_capability('mod/assign:grade', CAP_PROHIBIT, $roleid, \context_system::instance()->id);
+        $this->assert_activities(['refused', 'open'], $teacher);
+
+        role_assign($roleid, $teacher->id, \context_module::instance($this->cmids['refused'])->id);
+
+        $this->assert_activities(['open'], $teacher);
+        $this->assert_activities(['refused', 'open'], $colleague);
+    }
 }

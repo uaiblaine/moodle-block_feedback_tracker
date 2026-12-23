@@ -48,6 +48,18 @@ class responsiveness_payload {
     public const CACHE_TTL = 900;
 
     /**
+     * A short stamp of the groups a viewer may see, for the key of an answer built from them.
+     *
+     * The block's page carries it too, for the pages the browser keeps.
+     *
+     * @param int[]|null $visible What {@see \block_feedback_tracker\local\sla\group_access::visible_group_ids()} returned.
+     * @return string Safe in a cache key.
+     */
+    public static function groups_stamp(?array $visible): string {
+        return $visible === null ? 'all' : sha1(implode(',', $visible));
+    }
+
+    /**
      * Build the payload for one course as seen by one user.
      *
      * When $limit is greater than zero the groups are paginated and the result
@@ -101,7 +113,7 @@ class responsiveness_payload {
             $key .= '_' . $sort;
         }
         $key .= '_' . current_language();
-        $key .= '_' . ($visible === null ? 'all' : sha1(implode(',', $visible)));
+        $key .= '_' . self::groups_stamp($visible);
         if (!$force) {
             $cached = $cache->get($key);
             if (
