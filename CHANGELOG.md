@@ -64,7 +64,8 @@ No database changes.
 - The calendar editor lists what is coming first and pages through the rest; it showed the oldest 100 days and
   nothing after them.
 - The nightly retention deletes batch after batch until nothing expired is left or its time is up, and
-  `retention_batch_size` is capped at 10,000: a larger value could make the delete fail on PostgreSQL.
+  `retention_batch_size` is capped at 10,000: a larger value could make the delete fail on PostgreSQL. The setting had
+  no effect before: the whole backlog went in one statement, which PostgreSQL refuses above 65,535 rows.
 
 ### Fixed (version `2026100526`)
 - **A student who changes team answers for the new team's work.** The open row of the old team stayed and the new

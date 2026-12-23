@@ -164,7 +164,8 @@ class prune_ledger extends \core\task\scheduled_task {
     private function prune_submissions(string $field, int $cutoff, int $batch): int {
         global $DB;
 
-        $ids = $DB->get_fieldset_sql(
+        // Not get_fieldset_sql(), which takes no limit and would ignore one in silence.
+        $ids = array_keys($DB->get_records_sql(
             "SELECT id
                FROM {block_feedback_tracker_sub}
               WHERE {$field} IS NOT NULL
@@ -173,7 +174,7 @@ class prune_ledger extends \core\task\scheduled_task {
             ['cutoff' => $cutoff],
             0,
             $batch
-        );
+        ));
         if (empty($ids)) {
             return 0;
         }
@@ -202,12 +203,12 @@ class prune_ledger extends \core\task\scheduled_task {
         /* `day` is a YYYYMMDD integer, not an epoch: compared raw, the cutoff
          * would match nothing and read as "there was nothing to delete". */
         $cutoffday = (int) userdate($cutoff, '%Y%m%d');
-        $ids = $DB->get_fieldset_sql(
+        $ids = array_keys($DB->get_records_sql(
             "SELECT id FROM {" . $table . "} WHERE day < :cutoffday ORDER BY day ASC",
             ['cutoffday' => $cutoffday],
             0,
             $batch
-        );
+        ));
         if (empty($ids)) {
             return 0;
         }
