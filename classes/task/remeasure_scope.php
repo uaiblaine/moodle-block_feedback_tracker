@@ -27,6 +27,7 @@ declare(strict_types=1);
 namespace block_feedback_tracker\task;
 
 use block_feedback_tracker\local\sla\graded_recomputer;
+use block_feedback_tracker\local\sla\process_memos;
 
 /**
  * Queued when a pause of one course or group changes.
@@ -76,6 +77,7 @@ class remeasure_scope extends \core\task\adhoc_task {
      * @return void
      */
     public function execute(): void {
+        process_memos::reset();
         $data = $this->get_custom_data();
         graded_recomputer::mark_stale((int) $data->courseid, (int) $data->groupid, (int) $data->calver);
     }

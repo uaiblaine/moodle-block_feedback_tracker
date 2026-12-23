@@ -1031,6 +1031,35 @@ final class grading_cycle_test extends \advanced_testcase {
     }
 
     /**
+     * Work allocated and answered in the same second waited in the queue until then, also when a calendar change
+     * has it measured again.
+     *
+     * @return void
+     */
+    public function test_an_allocation_in_the_second_of_the_answer_keeps_the_queue(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        [$cm, $student, $assign] = $this->build_environment(['markingworkflow' => 1, 'markingallocation' => 1]);
+        $gen = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $answered = $this->ts('2026-05-12 09:00:00');
+        $id = $gen->create_ledger_row([
+            'cmid' => (int) $cm->id,
+            'iteminstance' => (int) $assign->id,
+            'userid' => (int) $student->id,
+            'timesubmitted' => $this->ts('2026-05-11 09:00:00'),
+            'timegraded' => $answered,
+        ]);
+        $gen->allocate_marker((int) $assign->id, (int) $student->id, 9999);
+
+        submission_ledger::stamp_allocation_for_user((int) $cm->id, (int) $student->id, $answered);
+
+        $row = $DB->get_record('block_feedback_tracker_sub', ['id' => $id], '*', MUST_EXIST);
+        $this->assertSame('10.00', $row->queuehours);
+        $this->assertEqualsWithDelta(10.0, submission_ledger::measure_again($row)->queuehours, 0.01);
+    }
+
+    /**
      * With the clock stopping at the release, the hours recorded are those up
      * to the release, not those of the last hourly pass before it.
      *
