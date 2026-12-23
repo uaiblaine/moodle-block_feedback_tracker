@@ -33,19 +33,26 @@
 /**
  * Grade link for one submission row.
  *
- * @param {object} row Row with cmid, userid and gradergate.
+ * A student who is anonymous to the viewer is named by the activity's
+ * participant number (`blindid`), and the row then carries no user id.
+ *
+ * @param {object} row Row with cmid, userid or blindid, and gradergate.
  * @param {object} [config] Config bundle (grader_gate).
  * @returns {string} The URL, or '#' when the row names no activity or student.
  */
 export const graderUrl = (row, config = {}) => {
     const cmid = Number(row && row.cmid) || 0;
+    const blindid = Number(row && row.blindid) || 0;
     const userid = Number(row && row.userid) || 0;
-    if (cmid <= 0 || userid <= 0) {
+    if (cmid <= 0 || (blindid <= 0 && userid <= 0)) {
         return '#';
     }
     const cfg = (typeof M !== 'undefined' && M.cfg) || {};
     const wwwroot = cfg.wwwroot || '';
-    const query = 'id=' + encodeURIComponent(String(cmid)) + '&userid=' + encodeURIComponent(String(userid));
+    const student = blindid > 0
+        ? '&blindid=' + encodeURIComponent(String(blindid))
+        : '&userid=' + encodeURIComponent(String(userid));
+    const query = 'id=' + encodeURIComponent(String(cmid)) + student;
     if ((config && config.grader_gate) || Number(row.gradergate) === 1) {
         return wwwroot + '/blocks/feedback_tracker/pages/open_grader.php?' + query
             + '&sesskey=' + encodeURIComponent(String(cfg.sesskey || ''));

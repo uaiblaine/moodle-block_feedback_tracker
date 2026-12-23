@@ -65,6 +65,8 @@ Added to a course, the block shows the course score and one card per group, read
 
 The pending-grading report for one course or group. The score card adds how many submissions were answered within the goal and how many are at risk or critical; the strip of the last 30 academic days shows which days met the goal and which were paused (weekends, holidays, recesses). The status bands filter the table, which lists every submission still waiting, longest wait first, with its effective and perceived time and a **Grade** button. **Graded** switches the table to the work already answered.
 
+While an assignment is marked anonymously (*Anonymous submissions* on, identities not revealed yet), its students are listed here, on the group drill-down and in the dashboard's "Grade now" list as "Participant N", with the assignment's own numbers, unless the viewer holds `mod/assign:viewblinddetails`. A name search does not find those rows, and sorting by student places them after the named ones, by number. As in the assignment, the student's group is still shown.
+
 ## What counts as a response
 
 The clock stops when the teacher's response is **recorded for the student**: a mark saved in the assignment, or a grade the student can see in the gradebook. For activities that use marking workflow, whether an unreleased mark already counts is an admin setting (see *What counts as pending* below). Two things follow, and both are worth knowing before you read the numbers.
@@ -81,7 +83,7 @@ A submission is **pending** — the "awaiting review" number on the block, the d
 
 - **Marking workflow.** By default a saved mark ends the wait even before it is released; the report tags such rows **"Awaiting release"**. With the admin setting *Stop the clock at release, not at marking* turned on, an unreleased mark keeps the submission pending.
 - **Resubmission.** When a student changes work that was already marked (Moodle's *Graded - resubmitted*), it is pending again with a fresh clock, and the earlier response keeps its recorded time. Each hand-in is measured on its own because a revision after feedback is a new request for a response: folding it into the old one would either erase a turnaround the teacher already achieved or charge them for days the work spent with the student.
-- **Timing.** The block and the dashboard show a summary the plugin refreshes in the background, so it can trail a change by a few minutes; the report lists the submissions themselves.
+- **Timing.** The block and the dashboard show a summary the plugin refreshes in the background, so it can trail a change by a few minutes; the report lists the submissions themselves. The figures over the last 30 days are also refreshed about once a day where nothing happens, so a class that has finished goes back to "no data" once its last graded work is older than that.
 
 The assignment's own **"Needs grading"** count (its grading summary and the *Requires grading* filter) agrees on drafts, latest attempts and empty or unset grades, but the two numbers can still differ:
 
@@ -195,7 +197,7 @@ Removing the block from a course keeps that course's rows unless `removal_cleanu
 
 Everything above is covered by the Privacy API. A data request exports, per course, the user's submission cycles and the cycles where they were the allocated marker, and, at site level, the calendar rows and recomputes they are recorded against, plus both preferences. A deletion request deletes the student's cycles; for a marker it clears `allocmarkerid`, keeping the students' rows; for the calendar and the audit log it clears the user id and keeps the row. The course summaries hold no user and are recomputed from what remains.
 
-Opening a submission from the dashboard or the report may clear the viewer's own saved filters on the assignment's grading page (status, workflow, marker and name initial), when they would hide that student; those preferences belong to `mod_assign`.
+Opening a submission from the dashboard or the report may clear the viewer's own saved filters on the assignment's grading page (status, workflow, marker and name initial), when they would hide that student; those preferences belong to `mod_assign`. Listing an anonymous student who has no participant number yet creates it in `mod_assign`'s own table (`assign_user_mapping`), as opening the assignment's grading page does; the assignment exports and deletes it.
 
 ## Backup and restore
 

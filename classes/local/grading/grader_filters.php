@@ -129,6 +129,40 @@ final class grader_filters {
     }
 
     /**
+     * Resolve the student a grade link names, then {@see self::prepare()} the
+     * grader for them.
+     *
+     * While the students are anonymous to the current user
+     * ({@see anonymity::hides_names()}) only a participant number of this
+     * assignment names one. A user id is refused then, even beside a valid
+     * number: answering for it, with the student's number or with whether a
+     * filter was cleared, would tell whose number it is. A viewer who may see
+     * identities can use either, so a link saved before they were revealed
+     * still opens.
+     *
+     * @param \assign $assign The assignment.
+     * @param int $userid The student's id, or 0.
+     * @param int $blindid The student's participant number in this assignment, or 0.
+     * @param bool $sesskeyvalid Whether the request carried the user's sesskey.
+     * @return array As {@see self::prepare()}.
+     * @throws \required_capability_exception When the user cannot view the assignment's grades.
+     * @throws \moodle_exception `invaliduser` for every request that names no student this viewer may name.
+     */
+    public static function open(\assign $assign, int $userid, int $blindid, bool $sesskeyvalid): array {
+        $assign->require_view_grades();
+        if (anonymity::hides_names($assign) && $userid !== 0) {
+            throw new \moodle_exception('invaliduser', 'error');
+        }
+        if ($userid <= 0 && $blindid > 0) {
+            $userid = (int) $assign->get_user_id_for_uniqueid($blindid);
+        }
+        if ($userid <= 0) {
+            throw new \moodle_exception('invaliduser', 'error');
+        }
+        return self::prepare($assign, $userid, $sesskeyvalid);
+    }
+
+    /**
      * Build the grader URL for one student and, when the current user's
      * saved state would hide that student there, clear it.
      *
@@ -146,19 +180,23 @@ final class grader_filters {
      * plain grader URL is returned. The check is fastest under a request whose
      * `userid` parameter is this student: see {@see self::student_listed()}.
      *
+     * The URL names the student as core's grading table does: by participant
+     * number (`blindid`) while they are anonymous to the current user, by id
+     * otherwise.
+     *
      * @param \assign $assign The assignment.
      * @param int $userid The student.
      * @param bool $sesskeyvalid Whether the request carried the user's sesskey.
      * @return array With 'url' (\moodle_url) and 'cleared' (bool, whether anything was changed).
      * @throws \required_capability_exception When the user cannot view the assignment's grades.
+     * @throws \moodle_exception `invaliduser` when an anonymous student has no number and none could be created.
      */
     public static function prepare(\assign $assign, int $userid, bool $sesskeyvalid): array {
         $assign->require_view_grades();
         $url = new \moodle_url('/mod/assign/view.php', [
             'id' => $assign->get_course_module()->id,
             'action' => 'grader',
-            'userid' => $userid,
-        ]);
+        ] + self::student_param($assign, $userid));
         if (!$sesskeyvalid) {
             return ['url' => $url, 'cleared' => false];
         }
@@ -177,6 +215,26 @@ final class grader_filters {
             $url->param('group', $group);
         }
         return ['url' => $url, 'cleared' => true];
+    }
+
+    /**
+     * The grader's parameter for a student, as the current user may name them.
+     *
+     * @param \assign $assign
+     * @param int $userid
+     * @return array One parameter: `userid`, or `blindid` while the student is anonymous to the user.
+     * @throws \moodle_exception `invaliduser` when an anonymous student has no number.
+     */
+    private static function student_param(\assign $assign, int $userid): array {
+        if (!anonymity::hides_names($assign)) {
+            return ['userid' => $userid];
+        }
+        $row = (object) ['id' => 1, 'iteminstance' => (int) $assign->get_instance()->id, 'userid' => $userid];
+        $number = anonymity::participant_numbers([$row])[1] ?? 0;
+        if ($number <= 0) {
+            throw new \moodle_exception('invaliduser', 'error');
+        }
+        return ['blindid' => $number];
     }
 
     /**
@@ -205,7 +263,8 @@ final class grader_filters {
      * restricts itself to that student: the check then costs the same for
      * any class size, where the whole-class table grows with it. That is why
      * pages/open_grader.php names its parameter `userid`; under another
-     * request the answer is the same, only slower.
+     * request, a link by participant number among them, the answer is the
+     * same, only slower.
      *
      * @param \assign $assign
      * @param int $userid
