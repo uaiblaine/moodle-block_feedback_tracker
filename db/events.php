@@ -155,8 +155,8 @@ $observers = [
 
     /* Participant lifecycle, cleanup only: rows for someone who left, or whose
      * account is gone, are a response owed to nobody. The reconciler's
-     * departed-participant sweep removes them too, but visits a limited number
-     * of courses per two-hourly run; these remove them at once. */
+     * departed-participant sweep removes them too, but only when its two-hourly
+     * run reaches the course; these remove them at once. */
     [
         'eventname' => '\core\event\user_enrolment_deleted',
         'callback' => '\block_feedback_tracker\local\sla\observer::enrolment_changed',

@@ -41,9 +41,13 @@ namespace block_feedback_tracker\local\calendar;
  *
  * Per-line errors are reported back rather than aborting the import: valid
  * rows are upserted, malformed rows are returned in the result with line
- * number + reason.
+ * number + reason. A row the database refuses is reported the same way, so the
+ * caller always learns that earlier rows were saved and can announce them.
  */
 class csv_importer {
+    /** Characters {block_feedback_tracker_cday}.note holds. */
+    public const NOTE_MAX = 255;
+
     /** Valid daytype slugs. */
     public const VALID_TYPES = [
         calendar::DAYTYPE_SCHOOLDAY,
@@ -77,17 +81,22 @@ class csv_importer {
             }
 
             $parsed = self::parse_line($trim);
-            if ($parsed === null) {
+            $length = $parsed === null ? 0 : \core_text::strlen((string) $parsed[2]);
+            if ($parsed === null || $length > self::NOTE_MAX) {
                 $errors[] = [
                     'line'    => $lineno,
                     'raw'     => $raw,
-                    'message' => get_string('caleditor_bulk_error_format', 'block_feedback_tracker'),
+                    'message' => $parsed === null
+                        ? get_string('caleditor_bulk_error_format', 'block_feedback_tracker')
+                        : get_string('caleditor_bulk_error_note', 'block_feedback_tracker', (object) [
+                            'length' => $length,
+                            'max' => self::NOTE_MAX,
+                        ]),
                 ];
                 continue;
             }
             [$daydate, $daytype, $note] = $parsed;
 
-            $existing = $DB->get_record('block_feedback_tracker_cday', ['daydate' => $daydate], 'id');
             // A CSV row has no window syntax, so it always stores a full-day rule:
             // the window columns are written as null, or an earlier sub-day window
             // on the same date would survive the re-import. save_calendar_day
@@ -101,12 +110,19 @@ class csv_importer {
                 'usermodified' => $userid > 0 ? $userid : null,
                 'timemodified' => $now,
             ];
-            if ($existing) {
-                $record->id = $existing->id;
-                $DB->update_record('block_feedback_tracker_cday', $record);
-            } else {
-                $record->timecreated = $now;
-                $DB->insert_record('block_feedback_tracker_cday', $record);
+            try {
+                self::store($record);
+            } catch (\dml_write_exception $e) {
+                // Inside a caller's transaction the failure has aborted it, so nothing here can carry on.
+                if ($DB->is_transaction_started()) {
+                    throw $e;
+                }
+                $errors[] = [
+                    'line'    => $lineno,
+                    'raw'     => $raw,
+                    'message' => get_string('caleditor_bulk_error_save', 'block_feedback_tracker'),
+                ];
+                continue;
             }
             $saved++;
         }
@@ -115,7 +131,26 @@ class csv_importer {
     }
 
     /**
-     * Parse one row into [daydate, daytype, note?] or null on error.
+     * Update the day's row, or insert it with the record's timemodified as its creation time.
+     *
+     * @param \stdClass $record Without an id.
+     * @return void
+     */
+    private static function store(\stdClass $record): void {
+        global $DB;
+        $existing = $DB->get_record('block_feedback_tracker_cday', ['daydate' => $record->daydate], 'id');
+        if ($existing) {
+            $record->id = $existing->id;
+            $DB->update_record('block_feedback_tracker_cday', $record);
+            return;
+        }
+        $record->timecreated = $record->timemodified;
+        $DB->insert_record('block_feedback_tracker_cday', $record);
+    }
+
+    /**
+     * Parse one row into [daydate, daytype, note?] or null on error. The note
+     * is cleaned as the day form's is.
      *
      * @param string $row Already trimmed.
      * @return array{0:int, 1:string, 2:?string}|null
@@ -128,7 +163,7 @@ class csv_importer {
 
         $date = trim($parts[0]);
         $type = strtolower(trim($parts[1]));
-        $note = isset($parts[2]) ? trim($parts[2]) : null;
+        $note = isset($parts[2]) ? trim(clean_param($parts[2], PARAM_TEXT)) : null;
         if ($note === '') {
             $note = null;
         }

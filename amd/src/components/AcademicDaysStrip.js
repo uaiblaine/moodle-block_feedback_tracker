@@ -16,8 +16,10 @@
 /**
  * "Last 30 academic days" heatmap strip. One square per calendar day: paused
  * days (weekend / holiday / recess) render hatched; academic days render in
- * their responsiveness-band colour. A summary line beneath spells out how many
- * days were paused and why.
+ * their responsiveness-band colour and height, taller for a longer wait, so the
+ * result does not depend on telling the colours apart. The squares are hidden
+ * from assistive technology, which gets the same days as a list. A summary line
+ * beneath spells out how many days were paused and why.
  *
  * Pure presentational — PendingReportView loads the data from the
  * get_academic_days web service. Renders nothing when there are no days and no
@@ -29,21 +31,8 @@
  */
 
 import {html} from 'block_feedback_tracker/lib/preact';
-import {usesDays, formatDays} from 'block_feedback_tracker/lib/format';
+import {usesDays, formatDays, formatYmdDayMonth} from 'block_feedback_tracker/lib/format';
 import RetryNotice from 'block_feedback_tracker/components/RetryNotice';
-
-/**
- * YYYYMMDD int → "DD/MM".
- *
- * @param {number} ymd
- * @returns {string}
- */
-const fmtYmd = (ymd) => {
-    const n = Number(ymd) || 0;
-    const m = Math.floor((n / 100) % 100);
-    const d = n % 100;
-    return String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0');
-};
 
 /**
  * Minutes-since-midnight → "HH:MM".
@@ -57,13 +46,13 @@ const fmtMin = (min) => {
 };
 
 /**
- * Render one event entry's "DD/MM HH:MM-HH:MM · label" string.
+ * Render one event entry's "day/month HH:MM-HH:MM · label" string.
  *
  * @param {{date:number, starttime:number, endtime:number, label:string}} ev
  * @returns {string}
  */
 const fmtEvent = (ev) => {
-    const ts = fmtYmd(ev.date) + ' ' + fmtMin(ev.starttime) + '-' + fmtMin(ev.endtime);
+    const ts = formatYmdDayMonth(ev.date) + ' ' + fmtMin(ev.starttime) + '-' + fmtMin(ev.endtime);
     return ev.label ? ts + ' · ' + ev.label : ts;
 };
 
@@ -104,7 +93,28 @@ const reasonLabel = (reason, i18n) => {
 };
 
 /**
- * Per-cell tooltip: date plus either the pause reason or that day's median
+ * The result of one day in words: the legend label of its square.
+ *
+ * @param {{paused:boolean, reason:string, band:string}} day
+ * @param {object} i18n
+ * @returns {string}
+ */
+const resultLabel = (day, i18n) => {
+    if (day.paused) {
+        return reasonLabel(day.reason, i18n) || i18n.acaday_legend_paused || 'Paused';
+    }
+    switch (day.band) {
+        case 'excellent': return i18n.acaday_legend_ongoal || 'On target';
+        case 'good': return i18n.acaday_legend_good || 'Good';
+        case 'regular':
+        case 'critical': return i18n.acaday_legend_regular || 'Regular';
+        default: return i18n.acaday_nodata || 'Nothing graded';
+    }
+};
+
+/**
+ * One day in words, for the square's tooltip and the list behind it: its date,
+ * its result and that day's median
  * wait in the configured display unit — business days (date-based count)
  * when the business-days unit is active, effective hours otherwise.
  *
@@ -114,9 +124,10 @@ const reasonLabel = (reason, i18n) => {
  * @returns {string}
  */
 const cellTitle = (day, i18n, config) => {
-    const date = fmtYmd(day.ymd);
+    const date = formatYmdDayMonth(day.ymd)
+        + ' · ' + resultLabel(day, i18n);
     if (day.paused) {
-        return date + ' · ' + reasonLabel(day.reason, i18n);
+        return date;
     }
     if (usesDays(config)) {
         if (day.eff_days === null || day.eff_days === undefined) {
@@ -142,7 +153,7 @@ const cellTitle = (day, i18n, config) => {
 const buildSummary = (summary, days, events, i18n) => {
     const datesFor = (reason) => days
         .filter((d) => d.paused && d.reason === reason)
-        .map((d) => fmtYmd(d.ymd));
+        .map((d) => formatYmdDayMonth(d.ymd));
     const dated = (list) => (list.length > 0 && list.length <= 3 ? ' (' + list.join(', ') + ')' : '');
     const parts = [];
     if (summary.weekend > 0) {
@@ -218,7 +229,7 @@ export default function AcademicDaysStrip({days, summary, events, loading, error
     }
 
     const legend = [
-        {mod: 'bft-acaday-ongoal', label: i18n.acaday_legend_ongoal || 'On goal'},
+        {mod: 'bft-acaday-ongoal', label: i18n.acaday_legend_ongoal || 'On target'},
         {mod: 'bft-acaday-good', label: i18n.acaday_legend_good || 'Good'},
         {mod: 'bft-acaday-regular', label: i18n.acaday_legend_regular || 'Regular'},
         {mod: 'bft-acaday-paused', label: i18n.acaday_legend_paused || 'Paused'},
@@ -238,14 +249,16 @@ export default function AcademicDaysStrip({days, summary, events, loading, error
                     `)}
                 </div>
             </div>
-            <div class="bft-acaday-grid" role="img"
-                 aria-label=${i18n.acaday_title || 'Last 30 academic days'}>
+            <div class="bft-acaday-grid" aria-hidden="true">
                 ${list.map((day) => html`
                     <span class=${'bft-acaday-cell ' + cellModifier(day)}
                           key=${'ad-' + day.ymd}
                           title=${cellTitle(day, i18n, config)}></span>
                 `)}
             </div>
+            <ul class="bft-sr-only">
+                ${list.map((day) => html`<li key=${'al-' + day.ymd}>${cellTitle(day, i18n, config)}</li>`)}
+            </ul>
             ${(sum.total_days > 0 || evlist.length > 0) && html`
                 <div class="bft-acaday-summary">
                     <strong>${sum.total_days} ${i18n.paused_callout_days || 'days paused in the last 30'}</strong>

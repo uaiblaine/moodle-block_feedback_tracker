@@ -384,6 +384,9 @@ export default function BlockView({initial}) {
                 callIdRef.current++;
                 loadingRef.current = false;
                 applyState(cached);
+                // These rows are good: an error left by the previous sort goes, and a retry means this one.
+                lastLoadRef.current = {force: false, off: 0, srt, reset: true, manual: false};
+                setError(null);
                 return;
             }
         }

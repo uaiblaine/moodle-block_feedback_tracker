@@ -73,8 +73,8 @@ final class slot_ledger {
      */
     public const CARRY_WINDOW = 600;
 
-    /** Ids per statement when deleting by a list of ledger ids. */
-    private const DELETE_CHUNK = 1000;
+    /** Ids per statement when a list of ledger ids selects the slots. */
+    private const ID_CHUNK = 1000;
 
     /**
      * Bring the slot rows of a student's current cycles into line with core.
@@ -268,23 +268,54 @@ final class slot_ledger {
             return false;
         }
 
-        $hours = null;
-        $days = null;
-        if ($slot->timeallocated !== null) {
-            $start = max((int) $slot->timeallocated, (int) $slot->timesubmitted);
-            if ($start < $when) {
-                $hours = academic_time::elapsed_effective_hours((int) $slot->courseid, (int) $slot->groupid, $start, $when);
-                $days = day_counter::business_days($start, $when);
-            }
-        }
-        $DB->update_record('block_feedback_tracker_alloc', (object) [
+        $slot->timemarked = $when;
+        $DB->update_record('block_feedback_tracker_alloc', (object) ([
             'id' => (int) $slot->id,
             'timemarked' => $when,
-            'markhours' => $hours,
-            'markdays' => $days,
             'timemodified' => time(),
-        ]);
+        ] + self::turnaround($slot)));
         return true;
+    }
+
+    /**
+     * Measure the completed slots of some ledger rows again, under the calendar in force now.
+     *
+     * @param array $subids Ledger row ids.
+     * @return void
+     */
+    public static function measure_again(array $subids): void {
+        global $DB;
+        foreach (array_chunk($subids, self::ID_CHUNK) as $chunk) {
+            [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, 'slm');
+            $slots = $DB->get_records_sql(
+                "SELECT s.id, s.timeallocated, s.timemarked, l.courseid, l.groupid, l.timesubmitted
+                   FROM {block_feedback_tracker_alloc} s
+                   JOIN {block_feedback_tracker_sub} l ON l.id = s.subid
+                  WHERE s.subid $insql AND s.timemarked IS NOT NULL",
+                $params
+            );
+            foreach ($slots as $slot) {
+                $DB->update_record('block_feedback_tracker_alloc', (object) (['id' => (int) $slot->id] + self::turnaround($slot)));
+            }
+        }
+    }
+
+    /**
+     * The marker's turnaround on one completed slot (see {@see self::complete_slot()} for the interval).
+     *
+     * @param \stdClass $slot Fields timeallocated, timemarked, courseid, groupid and timesubmitted.
+     * @return array{markhours:float|null, markdays:int|null}
+     */
+    private static function turnaround(\stdClass $slot): array {
+        $start = $slot->timeallocated !== null ? max((int) $slot->timeallocated, (int) $slot->timesubmitted) : null;
+        $end = (int) $slot->timemarked;
+        if ($start === null || $start >= $end) {
+            return ['markhours' => null, 'markdays' => null];
+        }
+        return [
+            'markhours' => academic_time::elapsed_effective_hours((int) $slot->courseid, (int) $slot->groupid, $start, $end),
+            'markdays' => day_counter::business_days($start, $end),
+        ];
     }
 
     /**
@@ -315,7 +346,7 @@ final class slot_ledger {
     public static function delete_for_subids(array $subids): void {
         global $DB;
         $subids = array_values(array_unique(array_map('intval', $subids)));
-        foreach (array_chunk($subids, self::DELETE_CHUNK) as $chunk) {
+        foreach (array_chunk($subids, self::ID_CHUNK) as $chunk) {
             [$insql, $inparams] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, 'sld');
             $DB->delete_records_select('block_feedback_tracker_alloc', "subid $insql", $inparams);
         }

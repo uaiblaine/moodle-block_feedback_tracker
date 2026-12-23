@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (version `2026100526`)
+- **An activity closed to a teacher is left out of that teacher's lists.** The course report, the drill-down, the
+  dashboard's "Grade now" list and the pause timeline checked the course only, so a teacher whose permission to open or
+  grade one assignment was taken away, or who may not see hidden activities, still saw who had submitted there and
+  when. Those activities are now left out before anything is counted. The totals of the block and the dashboard are
+  one figure per class and still count them.
+- **A cached answer leaves with the access it was given under.** For up to the cache's lifetime, somebody who had just
+  lost a course or a group kept reading its figures on the block, the dashboard and the insights. The courses and
+  groups the viewer may see now are part of the cache key.
+- The calendar editor's *Delete* is a button that posts, not a link with the session key in its address.
+- **Turning off the cleanup of removed blocks keeps the histories that were waiting for it.** The task queued at the
+  removal did not ask the setting again. A discard an administrator confirmed on the bulk removal page still runs.
+
+### Added (version `2026100526`)
+- A **Recomputes up to date** check on *Reports > System status*: it warns when waiting times or class summaries are late.
+
+### Changed (version `2026100526`)
+- **A calendar change also corrects recently graded work.** Only waiting submissions were measured again, so a holiday
+  entered late stayed counted in the hours of what had been graded meanwhile. The hourly task now also measures the
+  work graded inside the recent-statistics window (30 days by default) and the daily figures of those days. Older
+  graded work keeps its hours. The first run after a change does more work than usual, inside the task's time cap.
+- **One score per course.** The dashboard averaged the scores of a course's groups plainly while the block and the
+  report weighted them by pending work, so one course showed two scores. All three now use the weighted one.
+- The comparison figure is named *Site median*: it always covered every scored class of the site, not a department.
+- The calendar editor lists what is coming first and pages through the rest; it showed the oldest 100 days and
+  nothing after them.
+- The nightly retention deletes batch after batch until nothing expired is left or its time is up, and
+  `retention_batch_size` is capped at 10,000: a larger value could make the delete fail on PostgreSQL.
+
+### Fixed (version `2026100526`)
+- **A student who changes team answers for the new team's work.** The open row of the old team stayed and the new
+  team's hand-in got none. Work already answered stays where it was. The two-hourly reconciliation also finds a team
+  that left the activity's grouping, which raises no membership event.
+- The hourly recompute works through every stale waiting time in one run instead of one batch, so a large site's
+  figures no longer fall days behind.
+- The departed-participants sweep visits as many courses as its time allows; it stopped at a fixed number.
+- The end of a long recess is announced on its real last day, not at the edge of the days scanned.
+- A holiday or recess set not to pause the clock no longer opened a weekend.
+- The daily figures of a clock-change day cover its 23 or 25 hours.
+- Releasing grades measures the hours up to the release; they were those of the last hourly pass. A submission answered
+  before anybody was allocated to it no longer reports a queue time.
+- Written gradebook feedback without a grade is found by the reconciliation, as it is by the event.
+- Restored measurements are taken again under the calendar of the site they were restored to.
+- A CSV calendar import cleans notes as the form does, reports a note over 255 characters or a line the database
+  refuses against that line, and always announces the lines it saved: a failure half-way left saved days that no
+  figure took into account. A note stored with a tag no longer makes the calendar and timeline services fail.
+- Deleting a course deletes its pauses and those of its groups. Rows left behind earlier can be deleted in the
+  calendar editor.
+- On the dashboard and the report: totals show a dash until the first answer instead of 0; the report says when its
+  rows still belong to the previous filter; the academic days strip tells results apart by height as well as colour,
+  is read as a list by screen readers and writes dates in the reader's language; keyboard focus is visible on every
+  button and link; the dashboard's section titles are headings; the block's error message goes when a cached page is
+  shown.
+
+No database changes.
+
 ### Security (version `2026100525`)
 - **Students stay anonymous under anonymous marking.** On an assignment with *Anonymous submissions* on and the
   identities not revealed yet, the course report (to grade, graded and drafts), the group drill-down and the

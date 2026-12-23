@@ -36,7 +36,8 @@ use core_external\external_value;
 /**
  * Delete one {block_feedback_tracker_cpause} row. The caller must hold
  * `:managepausewindows` at the row's `contextid`, as for an update in
- * save_pause_window. Fires `cal_pause_updated` with the deleted row's scope so
+ * save_pause_window; for a row whose course is gone, at the system context.
+ * Fires `cal_pause_updated` with the deleted row's scope so
  * the observer re-enqueues the rollups that pause affected.
  */
 class delete_pause_window extends external_api {
@@ -64,7 +65,7 @@ class delete_pause_window extends external_api {
         $id = (int) $params['id'];
 
         $row = $DB->get_record('block_feedback_tracker_cpause', ['id' => $id], '*', MUST_EXIST);
-        $context = \context::instance_by_id((int) $row->contextid);
+        $context = \context::instance_by_id((int) $row->contextid, IGNORE_MISSING) ?: \context_system::instance();
         self::validate_context($context);
         require_capability('block/feedback_tracker:managepausewindows', $context);
 

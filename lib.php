@@ -220,3 +220,16 @@ function block_feedback_tracker_performance_checks(): array {
         new \block_feedback_tracker\check\performance\read_only_sessions(),
     ];
 }
+
+/**
+ * The plugin's checks on the System status report (report_status).
+ *
+ * Core collects them as it does the performance checks above.
+ *
+ * @return \core\check\check[] The recompute lag check.
+ */
+function block_feedback_tracker_status_checks(): array {
+    return [
+        new \block_feedback_tracker\check\status\recompute_lag(),
+    ];
+}

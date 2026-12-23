@@ -48,7 +48,7 @@ class get_insights extends external_api {
     public const CACHE_TTL = 900;
 
     /** Cache-key version. Bump when the result shape or the formatting of its values changes. */
-    public const CACHE_KEY_VERSION = 6;
+    public const CACHE_KEY_VERSION = 7;
 
     /**
      * Parameters — no inputs.
@@ -84,6 +84,8 @@ class get_insights extends external_api {
         }
 
         $cache = \cache::make('block_feedback_tracker', 'dashboard_payload');
+        // The courses and groups the viewer may see are part of the key, so
+        // losing one of them re-keys at once.
         // Language is part of the key because the metric suffixes are
         // localised and the course and group names filtered server-side; the
         // banding ruler is, because it picks the gentle watch's count.
@@ -91,7 +93,7 @@ class get_insights extends external_api {
         $key = 'insights_v' . self::CACHE_KEY_VERSION
             . '_' . calendar::current_version()
             . '_' . $USER->id
-            . '_' . ($scope === null ? 'all' : 'scoped')
+            . '_' . \block_feedback_tracker\local\sla\dashboard_scope::digest($userid)
             . ($usedays ? '_d' : '')
             . '_' . current_language();
         $cached = $cache->get($key);

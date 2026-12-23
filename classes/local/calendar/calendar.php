@@ -200,7 +200,9 @@ class calendar {
      *
      * Active days accumulate within their business-hours window; inactive
      * days contribute zero and produce one pause record for the whole day.
-     * A sub-day optional event is resolved by {@see day_rule_resolver::for_date()},
+     * A holiday or recess set not to pause the clock is an ordinary day of the
+     * week: one on a paused weekend stays paused. Only a school day overrides
+     * the weekend. A sub-day optional event is resolved by {@see day_rule_resolver::for_date()},
      * not here.
      *
      * @param string $daytype One of self::DAYTYPE_*.
@@ -208,19 +210,20 @@ class calendar {
      * @return bool
      */
     public static function is_active_day(string $daytype, bool $isweekend): bool {
+        $pausedweekend = $isweekend && self::excludeweekends();
         switch ($daytype) {
             case self::DAYTYPE_SCHOOLDAY:
                 return true;
             case self::DAYTYPE_HOLIDAY:
-                return !self::excludeholidays();
+                return !self::excludeholidays() && !$pausedweekend;
             case self::DAYTYPE_RECESS:
-                return !self::excluderecesses();
+                return !self::excluderecesses() && !$pausedweekend;
             case self::DAYTYPE_CLOSED:
             case self::DAYTYPE_OPTIONAL:
                 return false;
             case self::DAYTYPE_IMPLICIT:
             default:
-                return !($isweekend && self::excludeweekends());
+                return !$pausedweekend;
         }
     }
 

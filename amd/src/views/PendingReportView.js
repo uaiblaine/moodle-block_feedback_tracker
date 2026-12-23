@@ -350,7 +350,10 @@ export default function PendingReportView({initial}) {
     // submissions queries. loading starts true so the first paint shows the
     // table skeleton instead of a flash of "no submissions".
     const [submissions, setSubmissions] = useState([]);
-    const [total, setTotal] = useState(0);
+    // Null until the mode's first answer: an unknown count shows as a dash, not as zero.
+    const [total, setTotal] = useState(null);
+    // The filters the rows on screen answer, so a failed change of filter can say they are the previous ones.
+    const [rowsFor, setRowsFor] = useState(null);
     const [counts, setCounts] = useState({});
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -427,6 +430,8 @@ export default function PendingReportView({initial}) {
         ? (i18n.connection_lost || 'Connection lost. Check your internet and try again.')
         : (i18n.pendingreport_error || 'Failed to load.');
 
+    const filterKey = JSON.stringify([mode, groupid, filter, serverSort, sortOrder, search, page]);
+
     /**
      * Fetch a page using the current mode + filters.
      */
@@ -436,6 +441,7 @@ export default function PendingReportView({initial}) {
         setLoading(true);
         setError(null);
         const args = {courseid, groupid, sort: serverSort, order: sortOrder, search, page, perpage};
+        const requested = filterKey;
         try {
             const result = mode === 'graded'
                 ? await getGradedSubmissions(Object.assign({}, args, {bucket: filter}))
@@ -446,6 +452,7 @@ export default function PendingReportView({initial}) {
             setSubmissions(Array.isArray(result.submissions) ? result.submissions : []);
             setTotal(Number(result.total) || 0);
             setCounts(result.counts || {});
+            setRowsFor(requested);
         } catch (e) {
             if (ticket === pageTicket.current) {
                 setError(netMsg(e));
@@ -595,7 +602,7 @@ export default function PendingReportView({initial}) {
         // The two modes have different columns: the old mode's rows go with it, and the skeleton stands in
         // until the new mode's first page lands.
         setSubmissions([]);
-        setTotal(0);
+        setTotal(null);
         setLoading(true);
         setFilter('');
         setCounts({});
@@ -677,9 +684,10 @@ export default function PendingReportView({initial}) {
         body: i18n.report_hero_body,
     };
 
+    const totalLabel = total === null ? '–' : formatCount(total);
     const sublineLabel = (graded
         ? (i18n.pendingreport_subline_graded || '{$a} graded')
-        : (i18n.pendingreport_subline_pending || '{$a} awaiting feedback')).replace('{$a}', formatCount(total));
+        : (i18n.pendingreport_subline_pending || '{$a} awaiting feedback')).replace('{$a}', totalLabel);
 
     // Empty-state precedence: skeleton while the first page loads, retry on
     // error, "nothing matches" otherwise; null means the table renders. The
@@ -791,7 +799,9 @@ export default function PendingReportView({initial}) {
 
             ${error && submissions.length > 0 && html`
                 <${RetryNotice}
-                    message=${error}
+                    message=${rowsFor === filterKey
+                        ? error
+                        : error + ' ' + (i18n.pendingreport_stale_rows || 'The rows below are from the previous filter.')}
                     onRetry=${fetchPage}
                     retrying=${loading}
                     i18n=${i18n}
@@ -803,6 +813,9 @@ export default function PendingReportView({initial}) {
             <div class="bft-report-body"
                  aria-busy=${loading ? 'true' : 'false'}
                  aria-label=${loading ? i18n.pendingreport_loading : null}>
+                ${loading && submissions.length > 0 && html`
+                    <div class="bft-report-progress" aria-hidden="true"></div>
+                `}
                 ${emptystate}
                 ${!emptystate && html`
                     <table class="bft-report-table">
