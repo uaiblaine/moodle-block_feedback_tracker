@@ -15,7 +15,7 @@
 
 /**
  * Peer context — supportive (not punitive) comparison panel. Three rows:
- * You (highlighted), Department (median), Top 10% (aspirational).
+ * You (highlighted), Site median, Top 10% (aspirational).
  *
  * Hidden entirely when neither department nor top10 is supplied, which is
  * what peer_stats returns below its minimum sample of other scored groups.
@@ -66,7 +66,7 @@ function PeerLine({label, score, tone, highlight, aspirational}) {
  * @param {object} props
  * @param {number|null} props.you            Caller's score 0..100.
  * @param {string|null} props.youband        Caller's band slug (for colour).
- * @param {number|null|undefined} props.department  Department median score.
+ * @param {number|null|undefined} props.department  Site median score.
  * @param {number|null|undefined} props.top10  Top-10% benchmark score.
  * @param {object} props.i18n  Label bundle: {peer_title, peer_you, peer_department, peer_top10}.
  * @returns {object|null} vnode
@@ -86,7 +86,7 @@ export default function PeerContext({you, youband, department, top10, i18n}) {
                 tone=${youband} highlight=${true} />
             ${hasdept && html`
                 <${PeerLine}
-                    label=${i18n.peer_department || 'Department'}
+                    label=${i18n.peer_department || 'Site median'}
                     score=${department}
                     tone="pending" />
             `}

@@ -382,17 +382,27 @@ class observer {
     }
 
     /**
-     * Course deleted. Drops all ledger / rollup / trend / queue / backfill-cursor rows.
+     * Course deleted. Drops all ledger / rollup / trend / queue / backfill-cursor
+     * rows, and the pauses of the course and of its groups, whose context goes
+     * with it. They go here and not in
+     * {@see submission_ledger::delete_for_course()}, which also serves courses
+     * that only lost the block.
      *
      * @param \core\event\base $event
      * @return void
      */
     public static function course_deleted(\core\event\base $event): void {
+        global $DB;
         $courseid = (int) ($event->objectid ?? 0);
         if ($courseid <= 0) {
             return;
         }
         submission_ledger::delete_for_course($courseid);
+        $DB->delete_records_select(
+            'block_feedback_tracker_cpause',
+            'contextid = :contextid AND scopelevel <> :site',
+            ['contextid' => (int) $event->contextid, 'site' => 'site']
+        );
     }
 
     /**
@@ -609,6 +619,10 @@ class observer {
      * cycle takes them at its next write, and a closed one keeps the dates it
      * closed under.
      *
+     * On team activities the group may also be the team the work is handed in
+     * with, so the user's open rows follow it
+     * ({@see submission_ledger::follow_team()}).
+     *
      * @param \core\event\base $event
      * @return void
      */
@@ -622,12 +636,13 @@ class observer {
             return;
         }
         submission_ledger::reattribute_user($courseid, $userid);
+        submission_ledger::follow_team($courseid, $userid);
     }
 
     /**
      * Group deleted. Queues one {@see reattribute_users} task, which moves the
      * rows that reported under the group to the group each user reports under
-     * now.
+     * now, and the open rows of the team it was to the team each user has now.
      *
      * Core deletes the memberships without a group_member_removed event per
      * member, so this is the only signal. The rows are read in the task, not

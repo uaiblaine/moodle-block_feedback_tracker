@@ -531,4 +531,80 @@ final class get_dashboard_test extends \advanced_testcase {
     private function seed_config(): void {
         set_config('calver', '1', 'block_feedback_tracker');
     }
+
+    /**
+     * A course shows one score in the block and on the dashboard: each group
+     * weighs its pending count, at least 1, and a group without a score weighs
+     * nothing however many submissions it has waiting.
+     *
+     * @return void
+     */
+    public function test_the_course_score_is_the_blocks_score(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_config();
+
+        $course = $this->getDataGenerator()->create_course();
+        $groups = [];
+        foreach (range(1, 3) as $i) {
+            $groups[] = (int) $this->getDataGenerator()->create_group(['courseid' => $course->id])->id;
+        }
+        $this->seed_rollup($course, 9, 0, 0, 20, 'critical', $groups[0]);
+        $this->seed_rollup($course, 0, 0, 0, 100, 'excellent', $groups[1]);
+        $this->seed_rollup($course, 90, 0, 0, 1, 'critical', $groups[2]);
+        $DB->set_field('block_feedback_tracker_group', 'responsiveness_score', null, ['groupid' => $groups[2]]);
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $dashboard = external_api::clean_returnvalue(get_dashboard::execute_returns(), get_dashboard::execute(''));
+        $block = external_api::clean_returnvalue(
+            get_responsiveness::execute_returns(),
+            get_responsiveness::execute((int) $course->id)
+        );
+
+        // Nine parts of 20 and one of 100; the plain mean of the two would be 60.
+        $this->assertEqualsWithDelta(28.0, $block['overall_score'], 0.001);
+        $this->assertEqualsWithDelta($block['overall_score'], $dashboard['courses'][0]['avgscore'], 0.001);
+    }
+
+    /**
+     * Losing a course takes it out of the next answer, not out of the one after
+     * the cached payload expires.
+     *
+     * @return void
+     */
+    public function test_a_lost_course_leaves_the_answer_at_once(): void {
+        $this->resetAfterTest();
+        $this->seed_config();
+
+        [$course1, $course2] = $this->build_three_courses();
+        $this->seed_rollup($course1, 5, 1, 2, 78);
+        $this->seed_rollup($course2, 12, 4, 5, 65);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course1, 'editingteacher');
+        $this->getDataGenerator()->enrol_user($teacher->id, $course2->id, 'editingteacher');
+        $this->setUser($teacher);
+        $ids = static function (): array {
+            \block_feedback_tracker\local\sla\process_memos::reset();
+            $answer = external_api::clean_returnvalue(get_dashboard::execute_returns(), get_dashboard::execute(''));
+            return array_column($answer['courses'], 'courseid');
+        };
+        $this->assertEqualsCanonicalizing([(int) $course1->id, (int) $course2->id], $ids());
+
+        enrol_get_plugin('manual')->unenrol_user(
+            $this->manual_instance((int) $course2->id),
+            (int) $teacher->id
+        );
+
+        $this->assertSame([(int) $course1->id], $ids());
+    }
+
+    /**
+     * The course's manual enrolment instance.
+     *
+     * @param int $courseid
+     * @return \stdClass
+     */
+    private function manual_instance(int $courseid): \stdClass {
+        global $DB;
+        return $DB->get_record('enrol', ['courseid' => $courseid, 'enrol' => 'manual'], '*', MUST_EXIST);
+    }
 }

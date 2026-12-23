@@ -994,4 +994,71 @@ final class grading_cycle_test extends \advanced_testcase {
         $d->setTime($hour, 0, 0);
         return $d->getTimestamp();
     }
+
+    /**
+     * An allocation made for a new attempt measures no queue on the attempt
+     * that was answered before anybody was allocated; the new attempt's queue
+     * is measured.
+     *
+     * @return void
+     */
+    public function test_an_answered_attempt_never_waited_for_an_allocation(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        [$cm, $student, $assign] = $this->build_environment(['markingworkflow' => 1, 'markingallocation' => 1]);
+        $gen = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $row = ['cmid' => (int) $cm->id, 'iteminstance' => (int) $assign->id, 'userid' => (int) $student->id];
+        $answered = $gen->create_ledger_row($row + [
+            'timesubmitted' => $this->ts('2026-05-11 09:00:00'),
+            'timegraded' => $this->ts('2026-05-12 09:00:00'),
+            'islatest' => 0,
+        ]);
+        $open = $gen->create_ledger_row($row + [
+            'attemptnumber' => 1,
+            'timesubmitted' => $this->ts('2026-05-20 09:00:00'),
+        ]);
+        $gen->allocate_marker((int) $assign->id, (int) $student->id, 9999);
+
+        $when = $this->ts('2026-05-20 12:00:00');
+        submission_ledger::stamp_allocation_for_user((int) $cm->id, (int) $student->id, $when);
+
+        $rows = $DB->get_records_list('block_feedback_tracker_sub', 'id', [$answered, $open]);
+        $this->assertNull($rows[$answered]->queuehours);
+        // Stamped all the same, or the reconciler would look at it for ever.
+        $this->assertSame($when, (int) $rows[$answered]->timeallocated);
+        $this->assertEqualsWithDelta(3.0, (float) $rows[$open]->queuehours, 0.01);
+    }
+
+    /**
+     * With the clock stopping at the release, the hours recorded are those up
+     * to the release, not those of the last hourly pass before it.
+     *
+     * @return void
+     */
+    public function test_a_release_measures_the_hours_up_to_it(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        set_config('release_stops_clock', '1', 'block_feedback_tracker');
+        $gen = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $row = ['cmid' => 77001, 'userid' => 5, 'timesubmitted' => $this->ts('2026-05-11 09:00:00')];
+        $waiting = $gen->create_ledger_row($row + [
+            'timemarked' => $this->ts('2026-05-12 09:00:00'),
+            'effectivehours' => 1.0,
+            'waitinghours' => 1.0,
+        ]);
+        $unmarked = $gen->create_ledger_row($row + ['attemptnumber' => 1, 'effectivehours' => 1.0]);
+
+        submission_ledger::stamp_release_for_user(77001, 5, $this->ts('2026-05-13 09:00:00'));
+
+        $closed = $DB->get_record('block_feedback_tracker_sub', ['id' => $waiting], '*', MUST_EXIST);
+        $this->assertSame($this->ts('2026-05-13 09:00:00'), (int) $closed->timegraded);
+        $this->assertEqualsWithDelta(20.0, (float) $closed->effectivehours, 0.01);
+        $this->assertEqualsWithDelta(48.0, (float) $closed->waitinghours, 0.01);
+        $this->assertSame(2, (int) $closed->effectivedays);
+        $open = $DB->get_record('block_feedback_tracker_sub', ['id' => $unmarked], '*', MUST_EXIST);
+        $this->assertNull($open->timegraded);
+        $this->assertEqualsWithDelta(1.0, (float) $open->effectivehours, 0.01);
+    }
 }
