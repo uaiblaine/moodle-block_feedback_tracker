@@ -30,6 +30,7 @@ use block_feedback_tracker\task\backfill_one_submission;
 use block_feedback_tracker\task\reattribute_users;
 use block_feedback_tracker\task\reconcile_ledger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -122,6 +123,17 @@ final class team_cycles_test extends \advanced_testcase {
      */
     private function mark(int $userid, string $grade): void {
         $this->activity()->save_grade($userid, (object) ['attemptnumber' => 0, 'grade' => $grade]);
+    }
+
+    /**
+     * Set a member's marking workflow state with the batch operation.
+     *
+     * @param int $userid
+     * @param string $state
+     * @return void
+     */
+    private function set_state(int $userid, string $state): void {
+        $this->activity()->testable_process_set_batch_marking_workflow_state($userid, $state);
     }
 
     /**
@@ -223,7 +235,7 @@ final class team_cycles_test extends \advanced_testcase {
         $this->assertSame(['red then 0 cl'], $this->rows($userid));
 
         $DB->set_field('assign_grades', 'timemodified', $this->marked, ['userid' => $userid]);
-        $this->activity()->testable_process_set_batch_marking_workflow_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
+        $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
         $this->assertGreaterThan($this->marked, $stamp(), 'Precondition: core restamped it.');
         $this->assertSame(['red then 0 cl'], $this->rows($userid));
         $this->assertNotNull(
@@ -233,10 +245,10 @@ final class team_cycles_test extends \advanced_testcase {
         $this->assertSame(0, $this->repairs('sweep_missing_team_rows'));
 
         // A released mark is locked: the teacher takes the release back, marks and releases again.
-        $this->activity()->testable_process_set_batch_marking_workflow_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_INMARKING);
+        $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_INMARKING);
         $this->assertSame(['red then 0 cl'], $this->rows($userid));
         $this->mark($userid, '65');
-        $this->activity()->testable_process_set_batch_marking_workflow_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
+        $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
         $this->assertSame(['red then 0 l', 'blue now 0 cl'], $this->rows($userid), 'Control: a mark was given.');
     }
 
@@ -371,34 +383,280 @@ final class team_cycles_test extends \advanced_testcase {
         $this->assertSame(['red open 0 cl'], $this->rows($userid));
         $this->assertSame(0, $this->repairs('sweep_team_drift'));
 
-        $this->activity()->testable_process_set_batch_marking_workflow_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
+        $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
         $this->assertSame(['red now 0 cl'], $this->rows($userid));
     }
 
     /**
-     * A release reaches the mark the student has now, not the one it replaced.
+     * A release or a marker allocation of the old mark answers what the new team handed in after that mark, because the
+     * assignment counts it as graded too: core's needs-grading rule compares the same two instants.
      *
      * @return void
      */
-    public function test_a_release_is_recorded_on_the_mark_it_releases(): void {
+    public function test_a_release_or_an_allocation_answers_a_later_hand_in_as_in_the_assignment(): void {
         global $DB;
+        foreach (['release', 'allocation'] as $restamp) {
+            $this->build(['markingworkflow' => 1, 'markingallocation' => 1]);
+            $userid = $this->marked_in_red();
+            $handin = time() - DAYSECS;
+            $DB->set_field('assign_submission', 'timemodified', $handin, ['groupid' => $this->teams['blue']]);
+            $this->move($userid, 'red', 'blue');
+            $this->assertSame(['red then 0 l', 'blue open 0 cl'], $this->rows($userid), $restamp);
+
+            if ($restamp === 'release') {
+                $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
+            } else {
+                $marker = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+                $this->activity()->update_marker_allocations($userid, [1 => [(int) $marker->id, null]]);
+                $this->write('blue');
+            }
+
+            $this->assertSame(['red then 0 l', 'blue now 0 cl'], $this->rows($userid), $restamp);
+            $this->assertGreaterThan(
+                $handin,
+                (int) $DB->get_field('assign_grades', 'timemodified', ['userid' => $userid]),
+                'The fact core counts by.'
+            );
+        }
+    }
+
+    /**
+     * A release is recorded on every marked row of the student, the old team's too: with the clock stopping at the
+     * release it is what closes that row.
+     *
+     * @return void
+     */
+    public function test_a_release_closes_the_old_teams_mark_too(): void {
+        global $DB;
+        set_config('release_stops_clock', 1, 'block_feedback_tracker');
         $this->build(['markingworkflow' => 1]);
         $userid = $this->marked_in_red();
         $DB->set_field('assign_submission', 'timemodified', time() - DAYSECS, ['groupid' => $this->teams['blue']]);
         $this->move($userid, 'red', 'blue');
+        $this->assertSame(['red open 0 l', 'blue open 0 cl'], $this->rows($userid), 'Precondition.');
+
+        $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
+
+        $this->assertSame(['red now 0 l', 'blue now 0 cl'], $this->rows($userid));
+        $this->assertSame(0, $DB->count_records('block_feedback_tracker_sub', ['userid' => $userid, 'timereleased' => null]));
+    }
+
+    /**
+     * What the grade history holds besides a grader's marks: a student's own hand-in, an override added and removed,
+     * a new maximum.
+     *
+     * @return array
+     */
+    public static function history_that_is_no_mark(): array {
+        return [
+            'nothing' => ['none'],
+            'the student hands in again' => ['handin'],
+            'a gradebook override comes and goes' => ['override'],
+            'the maximum changes, the mark does not' => ['maximum'],
+            'the maximum changes and the mark is rescaled' => ['rescaled'],
+        ];
+    }
+
+    /**
+     * Saving the mark red got once more in blue gives no new mark, whatever else the grade history recorded in between.
+     * The control is another mark.
+     *
+     * @param string $between
+     * @return void
+     */
+    #[DataProvider('history_that_is_no_mark')]
+    public function test_only_a_graders_new_mark_opens_a_cycle(string $between): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->build();
+        $userid = $this->marked_in_red();
+        $same = '80';
+        $last = (int) $DB->get_field_sql('SELECT MAX(id) FROM {grade_grades_history}');
+        if ($between === 'handin') {
+            $this->setUser($userid);
+            $submission = $DB->get_record('assign_submission', ['groupid' => $this->teams['red'], 'userid' => 0]);
+            $this->activity()->testable_update_submission($submission, $userid, true, true);
+            $DB->delete_records('block_feedback_tracker_sub', ['userid' => $userid, 'cycle' => 1]);
+        } else if ($between === 'override') {
+            $this->setUser($this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher'));
+            $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $this->assign->id]);
+            $item->update_final_grade($userid, 90, 'gradebook');
+            \grade_grade::fetch(['itemid' => $item->id, 'userid' => $userid])->set_overridden(false);
+        } else if ($between !== 'none') {
+            $DB->set_field('assign', 'grade', 200, ['id' => $this->assign->id]);
+            $this->activity()->update_gradebook(false, $this->assign->cmid);
+            $same = $between === 'rescaled' ? '160' : '80';
+        }
+        $this->setAdminUser();
+        $DB->set_field_select('grade_grades_history', 'timemodified', $this->marked + HOURSECS, 'id > ?', [$last]);
+        $this->move($userid, 'red', 'blue');
+
+        $this->mark($userid, $same);
+        $recorded = match ($between) {
+            'none' => 'id <= ?',
+            'handin' => 'id > ? AND usermodified = userid',
+            'override' => "id > ? AND source = 'gradebook'",
+            default => "id > ? AND source = 'mod/assign' AND rawgrademax = 200",
+        };
+        $this->assertTrue($DB->record_exists_select('grade_grades_history', $recorded, [$last]), 'Precondition.');
+        $this->assertSame(['red then 0 cl'], $this->rows($userid));
+
         $this->mark($userid, '65');
-        $this->assertSame(['red then 0 l', 'blue now 0 cl'], $this->rows($userid), 'Precondition.');
+        $this->assertSame(['red then 0 l', 'blue now 0 cl'], $this->rows($userid), 'Control: another mark.');
+    }
 
-        $this->activity()->testable_process_set_batch_marking_workflow_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
+    /**
+     * A row the writer leaves alone is asked for by no sweep, pass after pass: red was answered in the gradebook, the
+     * activity's mark is blue's, and the member is back in red.
+     *
+     * @return void
+     */
+    public function test_no_sweep_asks_for_a_row_the_writer_leaves(): void {
+        global $DB;
+        $this->build();
+        $userid = (int) $this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        groups_add_member($this->teams['red'], $userid);
+        $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $this->assign->id]);
+        $grade = $DB->insert_record('grade_grades', (object) [
+            'itemid' => $item->id, 'userid' => $userid, 'finalgrade' => 60, 'overridden' => $this->marked,
+        ]);
+        $this->write('red');
+        $this->move($userid, 'red', 'blue');
+        $DB->set_field('grade_grades', 'overridden', 0, ['id' => $grade]);
+        $this->mark($userid, '65');
+        $this->move($userid, 'blue', 'red');
+        $this->assertSame(['red then 0 cl', 'blue now 0 l'], $this->rows($userid), 'Precondition.');
+        $this->assertSame(0, $this->repairs('sweep_grade_divergence'));
 
-        $released = $DB->get_records_menu(
-            'block_feedback_tracker_sub',
-            ['userid' => $userid],
-            '',
-            'teamgroupid, timereleased'
+        // The status of a row that stays is not the writer's to change; its latest flag is.
+        $DB->set_field('assign_submission', 'status', submission_status::DRAFT, ['groupid' => $this->teams['red']]);
+        $this->assertSame(0, $this->repairs('sweep_latest_drift'));
+        $DB->set_field('block_feedback_tracker_sub', 'islatest', 0, ['userid' => $userid]);
+        $this->assertSame(1, $this->repairs('sweep_latest_drift'), 'Control.');
+        $this->assertSame(0, $this->repairs('sweep_latest_drift'), 'One repair is enough.');
+
+        $this->mark($userid, '-1');
+        $DB->set_field('block_feedback_tracker_sub', 'timegraded', $this->marked, ['teamgroupid' => $this->teams['red']]);
+        $DB->set_field('block_feedback_tracker_sub', 'timemarked', $this->marked, ['teamgroupid' => $this->teams['red']]);
+        $this->assertSame(1, $this->repairs('sweep_grade_divergence'), 'Control: a mark taken back is asked for.');
+    }
+
+    /**
+     * Work an administrator dismissed stays dismissed when its student comes back from another team.
+     *
+     * @return void
+     */
+    public function test_a_dismissed_row_stays_dismissed_after_another_teams_answer(): void {
+        global $DB;
+        $this->build();
+        $userid = (int) $this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        groups_add_member($this->teams['red'], $userid);
+        $dismissed = $this->marked - 12 * HOURSECS;
+        $DB->set_field('block_feedback_tracker_sub', 'timedismissed', $dismissed, ['userid' => $userid]);
+        $DB->set_field('block_feedback_tracker_sub', 'iscurrent', 0, ['userid' => $userid]);
+        $this->move($userid, 'red', 'blue');
+        $this->mark($userid, '65');
+
+        $this->move($userid, 'blue', 'red');
+        $this->write('red');
+        $this->assertSame(['red open 0 l', 'blue now 0 cl'], $this->rows($userid));
+
+        $DB->set_field('assign_submission', 'timemodified', time() + 60, ['groupid' => $this->teams['red']]);
+        $this->write('red');
+        $this->assertSame(['red open 0 l', 'blue now 0 l', 'red open 0 cl'], $this->rows($userid), 'Control: handed in later.');
+    }
+
+    /**
+     * What a team handed in again while the member was away is not answered by its earlier answer: a new mark given
+     * after they come back measures it, and the mark they got elsewhere does not.
+     *
+     * @return void
+     */
+    public function test_a_hand_in_while_away_is_measured_once_it_is_marked(): void {
+        global $DB;
+        $this->build();
+        $userid = $this->marked_in_red();
+        $this->move($userid, 'red', 'blue');
+        $this->mark($userid, '65');
+        // Blue was marked an hour ago, and red had handed in again an hour before that.
+        $blue = time() - HOURSECS;
+        $DB->set_field('assign_grades', 'timemodified', $blue, ['userid' => $userid]);
+        $DB->set_field_select('grade_grades_history', 'timemodified', $blue, 'timemodified > ?', [$blue]);
+        foreach (['timegraded', 'timemarked'] as $field) {
+            $DB->set_field('block_feedback_tracker_sub', $field, $blue, ['teamgroupid' => $this->teams['blue']]);
+        }
+        $again = $blue - HOURSECS;
+        $DB->set_field('assign_submission', 'timemodified', $again, ['groupid' => $this->teams['red']]);
+
+        $this->move($userid, 'blue', 'red');
+        $this->assertSame(['red then 0 cl', 'blue now 0 l'], $this->rows($userid), 'Core counts it as graded.');
+
+        $this->mark($userid, '90');
+        $this->assertSame(['red then 0 l', 'blue now 0 l', 'red now 0 cl'], $this->rows($userid));
+        $this->assertSame(
+            $again,
+            (int) $DB->get_field('block_feedback_tracker_sub', 'timesubmitted', ['userid' => $userid, 'cycle' => 2])
         );
-        $this->assertNull($released[$this->teams['red']]);
-        $this->assertNotNull($released[$this->teams['blue']]);
+    }
+
+    /**
+     * The sweep for missing team rows stops inside a window when its time is spent, after one team at least, and the
+     * next pass goes on with the team it had not asked about.
+     *
+     * @return void
+     */
+    public function test_the_missing_rows_sweep_stops_inside_a_window(): void {
+        global $DB;
+        $this->build();
+        foreach ($this->teams as $team) {
+            groups_add_member($team, (int) $this->getDataGenerator()->create_and_enrol($this->course, 'student')->id);
+        }
+        $DB->delete_records('block_feedback_tracker_sub');
+        $asked = function (int $deadline) use ($DB): array {
+            $DB->delete_records('task_adhoc');
+            $task = new reconcile_ledger();
+            (new \ReflectionProperty($task, 'sweepdeadline'))->setValue($task, $deadline);
+            (new \ReflectionMethod($task, 'sweep_missing_team_rows'))->invoke($task, [(int) $this->course->id], 1000, 'team');
+            $teams = [];
+            foreach (\core\task\manager::get_adhoc_tasks(backfill_one_submission::class) as $repair) {
+                $teams = array_merge($teams, array_column($repair->get_custom_data()->rows, 'groupid'));
+            }
+            return $teams;
+        };
+        $this->assertSame([$this->teams['red']], $asked(time() - 1));
+        $this->assertSame([$this->teams['blue']], $asked(time() - 1));
+        $this->assertSame(array_values($this->teams), $asked(time() + 60), 'Control: with time, one pass asks for both.');
+    }
+
+    /**
+     * A team's members are read for that team, and are exactly the members core would find: one who is in a second team
+     * hands in with neither.
+     *
+     * @return void
+     */
+    public function test_a_teams_members_are_read_for_that_team_alone(): void {
+        global $DB;
+        $this->build(['preventsubmissionnotingroup' => 0]);
+        $students = [];
+        foreach (['red', 'blue', 'both', 'none'] as $who) {
+            $students[$who] = (int) $this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+            foreach ($who === 'both' ? ['red', 'blue'] : array_intersect(['red', 'blue'], [$who]) as $colour) {
+                groups_add_member($this->teams[$colour], $students[$who]);
+            }
+        }
+        $assign = $DB->get_record('assign', ['id' => $this->assign->id]);
+        $members = new \ReflectionMethod(submission_ledger::class, 'team_member_ids');
+        $read = fn(int $team): array => $members->invoke(null, $assign, (int) $this->course->id, $team);
+        $this->assertSame([$students['red']], $read($this->teams['red']));
+        $this->assertSame([$students['blue']], $read($this->teams['blue']));
+        $this->assertEqualsCanonicalizing([$students['both'], $students['none']], $read(0));
+
+        $source = file_get_contents((new \ReflectionClass(submission_ledger::class))->getFileName());
+        $this->assertMatchesRegularExpression(
+            '/if \(!in_array\(0, \$groupids, true\)\) \{[^}]*IN \(SELECT tm\.userid FROM/',
+            $source,
+            'Narrowed in the query.'
+        );
     }
 
     /**
