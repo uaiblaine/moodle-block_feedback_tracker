@@ -294,5 +294,10 @@ final class recompute_pending_window_test extends \advanced_testcase {
             ))
         );
         $this->assertSame(5, dirty_queue::size());
+        $this->assertSame(
+            5,
+            $DB->count_records('block_feedback_tracker_queue', ['reason' => dirty_queue::REASON_WINDOW]),
+            'Time alone moved these figures: they are not new work.'
+        );
     }
 }

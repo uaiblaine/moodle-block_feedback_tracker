@@ -3245,6 +3245,11 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
         border-top: 0;
         font-size: var(--bft-fs-title, 0.9375rem);
     }
+    /* The wide table takes the line height off for the chart; here the row holds
+     * its caption too, and is as tall as the others without a chart. */
+    :where(.block-feedback-tracker) .bft-courses-spark {
+        line-height: inherit;
+    }
     :where(.block-feedback-tracker) .bft-courses-spark .bft-sparkline {
         max-width: 160px;
     }

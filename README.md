@@ -197,7 +197,7 @@ The plugin reads `mod_assign` submissions, grades and marker allocations and kee
 | `block_feedback_tracker_group` | The summary of one course group: counts, medians, compliance, score and band | None | The course is deleted |
 | `block_feedback_tracker_trend` | One day of one course group: median time, graded count, compliance | None | The course is deleted, or the day falls outside `retention_days` with `retention_active` on |
 | `block_feedback_tracker_site` | One day of the whole site: medians, percentiles, compliance | None | The day falls outside `retention_days` with `retention_active` on |
-| `block_feedback_tracker_queue` | A course group waiting to be recomputed | None | Recomputed, within five minutes |
+| `block_feedback_tracker_queue` | A course group waiting to be recomputed | None | Recomputed: within five minutes for a new hand-in or grade, in a few runs for the hourly update or a change that reaches the whole site |
 | `block_feedback_tracker_cday` | A calendar exception: holiday, recess, closure or optional day | The administrator who last edited it (`usermodified`) | Removed in the calendar editor, or its date is older than `purge_inactive_after_days` (730) |
 | `block_feedback_tracker_chours` | One weekly business-hours slot | The administrator who last edited it (`usermodified`) | Replaced in the calendar editor |
 | `block_feedback_tracker_cpause` | A manual pause window of the site, a course or a group | The user who last edited it (`usermodified`) | Removed in the calendar editor, its course is deleted, or it ended more than `purge_inactive_after_days` ago |
