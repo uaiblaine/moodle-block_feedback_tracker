@@ -29,10 +29,47 @@ namespace block_feedback_tracker;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
- * The block's own element carries the stylesheet's scope class.
+ * The block's own element and what it renders on a page.
  */
 #[CoversClass(\block_feedback_tracker::class)]
 final class block_feedback_tracker_test extends \advanced_testcase {
+    /**
+     * On the site course there is no course to report on: the block asks to be added to a course instead of
+     * mounting the cards, which it does mount on an ordinary course.
+     *
+     * @return void
+     */
+    public function test_the_site_course_gets_a_hint_instead_of_the_cards(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $hint = get_string('block_addtocoursehint', 'block_feedback_tracker');
+
+        $onsite = $this->content_on(get_site());
+        $this->assertStringContainsString($hint, $onsite);
+        $this->assertStringNotContainsString('data-bft-block-root', $onsite);
+
+        $oncourse = $this->content_on($course);
+        $this->assertStringContainsString('data-bft-block-root', $oncourse);
+        $this->assertStringNotContainsString($hint, $oncourse);
+    }
+
+    /**
+     * The text the block renders on a page of a course.
+     *
+     * @param \stdClass $course The page's course.
+     * @return string
+     */
+    private function content_on(\stdClass $course): string {
+        $page = new \moodle_page();
+        $page->set_course($course);
+        $page->set_url('/course/view.php', ['id' => $course->id]);
+        $record = $this->getDataGenerator()->create_block('feedback_tracker', [
+            'parentcontextid' => \context_course::instance($course->id)->id,
+        ]);
+        return block_instance('feedback_tracker', $record, $page)->get_content()->text;
+    }
+
     /**
      * styles.css applies only inside .block-feedback-tracker, so the block's
      * element must carry it beside the classes core gives every block.

@@ -35,17 +35,19 @@ require_once($CFG->dirroot . '/mod/assign/locallib.php');
 $cmid = required_param('id', PARAM_INT);
 // Named userid on purpose: core's grading table reads this request parameter
 // and restricts its check to the one student (grader_filters::student_listed()).
-$userid = required_param('userid', PARAM_INT);
+$userid = optional_param('userid', 0, PARAM_INT);
+// The participant number, for a student who is anonymous to the viewer.
+$blindid = optional_param('blindid', 0, PARAM_INT);
 
 [$course, $cm] = get_course_and_cm_from_cmid($cmid, 'assign');
 require_login($course, false, $cm);
 $context = \context_module::instance($cm->id);
 $assign = new \assign($context, $cm, $course);
 
-/* prepare() requires the grader's capability itself. Without a valid sesskey
- * the link still works: it opens the grader as a direct link would and
- * changes nothing. */
-$result = grader_filters::prepare($assign, $userid, confirm_sesskey());
+/* open() requires the grader's capability and decides which of the two may
+ * name the student. Without a valid sesskey the link still works: it opens the
+ * grader as a direct link would and changes nothing. */
+$result = grader_filters::open($assign, $userid, $blindid, confirm_sesskey());
 if ($result['cleared']) {
     redirect(
         $result['url'],
