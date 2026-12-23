@@ -636,6 +636,7 @@ $string['task_recompute_trend'] = 'Fluxo de Devolutivas: recalcular tendência d
 $string['task_reconcile_ledger'] = 'Fluxo de Devolutivas: reconciliar o registro com as tabelas da tarefa';
 $string['task_rederive_activity'] = 'Fluxo de Devolutivas: reconstruir as medições de uma tarefa';
 $string['task_rederive_course'] = 'Fluxo de Devolutivas: reconstruir as medições de um curso restaurado';
+$string['task_remeasure_scope'] = 'Fluxo de Devolutivas: medir de novo um curso ou grupo após uma mudança de pausa';
 $string['task_requeue_rollups'] = 'Fluxo de Devolutivas: reenfileirar as consolidações após uma mudança no calendário ou nas configurações';
 $string['task_stamp_allocations'] = 'Fluxo de Devolutivas: registrar alocações de corretor encontradas pela reconciliação';
 $string['timeline_norule'] = 'sem regra';

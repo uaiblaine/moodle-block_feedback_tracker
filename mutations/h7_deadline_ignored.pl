@@ -1,1 +1,1 @@
-s/if \(time\(\) >= \$deadline\) \{/if (false) {/;
+s/if \(self::clock\(\) >= \$deadline\) \{/if (false) {/g;

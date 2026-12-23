@@ -27,7 +27,9 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\db;
 
+use block_feedback_tracker\local\calendar\calendar;
 use PHPUnit\Framework\Attributes\CoversFunction;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * The upgrade from 1.1.0 into per-Moodle-version numbering, and the rule
@@ -71,7 +73,7 @@ final class upgrade_test extends \advanced_testcase {
 
         $this->assertTrue($dbman->table_exists($table));
         $this->assertTrue($dbman->index_exists($table, new \xmldb_index('uq_sub_marker', XMLDB_INDEX_UNIQUE, ['subid', 'marker'])));
-        $this->assertSame('2026100516', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame('2026100526', (string) get_config('block_feedback_tracker', 'version'));
     }
 
     /**
@@ -95,7 +97,7 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertTrue(xmldb_block_feedback_tracker_upgrade(2026100505));
 
         $this->assertTrue($dbman->field_exists($table, $field));
-        $this->assertSame('2026100516', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame('2026100526', (string) get_config('block_feedback_tracker', 'version'));
     }
 
     /**
@@ -115,7 +117,7 @@ final class upgrade_test extends \advanced_testcase {
 
         $this->assertFalse(get_config('block_feedback_tracker', 'reconcile_cursor_rules'));
         $this->assertSame('5678', get_config('block_feedback_tracker', 'reconcile_cursor_latest'), 'Control.');
-        $this->assertSame('2026100516', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame('2026100526', (string) get_config('block_feedback_tracker', 'version'));
     }
 
     /**
@@ -171,5 +173,47 @@ final class upgrade_test extends \advanced_testcase {
         global $CFG;
         require_once($CFG->libdir . '/upgradelib.php');
         require_once($CFG->dirroot . '/blocks/feedback_tracker/db/upgrade.php');
+    }
+
+    /**
+     * The calendar settings of a site before the weekend rule changed, and whether that moved any figure.
+     *
+     * @return array
+     */
+    public static function pause_settings(): array {
+        return [
+            'both pause the clock' => [['excludeholidays' => '1', 'excluderecesses' => '1'], false],
+            'never saved' => [[], false],
+            'holidays do not' => [['excludeholidays' => '0', 'excluderecesses' => '1'], true],
+            'recesses do not' => [['excludeholidays' => '1', 'excluderecesses' => ''], true],
+        ];
+    }
+
+    /**
+     * The 2026100526 step moves the calendar version, once, only where the weekend rule changed a figure.
+     *
+     * @param array $settings
+     * @param bool $moved
+     * @return void
+     */
+    #[DataProvider('pause_settings')]
+    public function test_the_weekend_step_has_answered_work_measured_again(array $settings, bool $moved): void {
+        $this->load_upgrade_lib();
+        $this->resetAfterTest();
+        foreach (['excludeholidays', 'excluderecesses'] as $name) {
+            unset_config($name, 'block_feedback_tracker');
+        }
+        foreach ($settings as $name => $value) {
+            set_config($name, $value, 'block_feedback_tracker');
+        }
+        set_config('calver', '7', 'block_feedback_tracker');
+        set_config('sitecalver', '7', 'block_feedback_tracker');
+        set_config('version', 2026100525, 'block_feedback_tracker');
+
+        $this->assertTrue(xmldb_block_feedback_tracker_upgrade(2026100525));
+
+        $this->assertSame($moved ? 8 : 7, calendar::current_version());
+        $this->assertSame($moved ? 8 : 7, calendar::site_version());
+        $this->assertSame('2026100526', (string) get_config('block_feedback_tracker', 'version'));
     }
 }

@@ -1,1 +1,1 @@
-s/effectivecalver < :calver/effectivecalver <= :calver/;
+s/timesubmitted > 0 AND effectivecalver < :calver/timesubmitted > 0 AND effectivecalver <= :calver/;

@@ -1772,7 +1772,8 @@ final class reconcile_ledger_test extends \advanced_testcase {
 
     /**
      * Written feedback given in the gradebook with no grade is a response, so
-     * the sweep finds it, once; an override that holds neither is not one.
+     * the sweep finds it, once; an override that holds neither, or blank lines, is
+     * not one, and is not queued again on every pass.
      *
      * @return void
      */
@@ -1782,9 +1783,10 @@ final class reconcile_ledger_test extends \advanced_testcase {
         $this->seed_calendar();
         [$cm, $student, $assign, $course] = $this->build_environment();
         $empty = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $blank = $this->getDataGenerator()->create_and_enrol($course, 'student');
         $itemid = $DB->get_field('grade_items', 'id', ['itemmodule' => 'assign', 'iteminstance' => $assign->id], MUST_EXIST);
         $responded = time() - 2 * DAYSECS;
-        foreach ([[$student, 'Well argued.'], [$empty, '']] as [$user, $feedback]) {
+        foreach ([[$student, 'Well argued.'], [$empty, ''], [$blank, " \r\n\t\n"]] as [$user, $feedback]) {
             $this->insert_submission((int) $assign->id, (int) $user->id, time() - 4 * DAYSECS, 0);
             submission_ledger::upsert_for_cm_user_attempt((int) $cm->id, (int) $user->id, 0);
             $DB->insert_record('grade_grades', (object) [
@@ -1802,6 +1804,7 @@ final class reconcile_ledger_test extends \advanced_testcase {
         $closed = $DB->get_records_menu('block_feedback_tracker_sub', ['cmid' => $cm->id], '', 'userid, timeclosed');
         $this->assertSame($responded, (int) $closed[$student->id]);
         $this->assertNull($closed[$empty->id]);
+        $this->assertNull($closed[$blank->id]);
         (new reconcile_ledger())->execute();
         $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'block_feedback_tracker']));
     }

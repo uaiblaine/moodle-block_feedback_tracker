@@ -1,1 +1,1 @@
-s/\$key \.= '_' \. \(\$visible === null .*\);/\$key .= '_x';/;
+s/\$key \.= '_' \. self::groups_stamp\(\$visible\);/\$key .= '_x';/;

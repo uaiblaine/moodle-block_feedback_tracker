@@ -246,4 +246,73 @@ final class team_change_test extends \advanced_testcase {
         ob_end_clean();
         $this->assertSame(0, $DB->count_records('task_adhoc', ['classname' => '\\' . reattribute_users::class]));
     }
+
+    /**
+     * An answered cycle stays as it was when the open cycle after it leaves with the old team, whatever the new team
+     * had handed in before that answer; what it hands in later opens a cycle of its own.
+     *
+     * @return void
+     */
+    public function test_a_past_answer_is_not_rewritten_when_the_open_cycle_goes(): void {
+        global $DB;
+        $userid = $this->student('red');
+        $answered = time() - 2 * DAYSECS;
+        $this->answer($userid, $answered);
+        $DB->set_field('assign_submission', 'timemodified', time() - HOURSECS, ['groupid' => $this->teams['red']]);
+        submission_ledger::upsert_for_team_attempt((int) $this->assign->cmid, $this->teams['red'], 0);
+        // The group a row reports under follows the member, by design; the measurement does not.
+        $measured = 'id, cycle, teamgroupid, submissionstatus, timesubmitted, timegraded, timemarked, timeclosed,
+            effectivehours, effectiveasof';
+        $before = $DB->get_records('block_feedback_tracker_sub', ['userid' => $userid], 'cycle', $measured);
+        $this->assertCount(2, $before, 'Precondition: an answered cycle and an open one.');
+        $this->hand_in('blue', time() - 4 * DAYSECS);
+
+        groups_remove_member($this->teams['red'], $userid);
+        groups_add_member($this->teams['blue'], $userid);
+
+        $this->assertEquals(
+            [reset($before)],
+            array_values($DB->get_records('block_feedback_tracker_sub', ['userid' => $userid], 'cycle', $measured))
+        );
+
+        $DB->set_field('assign_submission', 'timemodified', time() - 60, ['groupid' => $this->teams['blue']]);
+        groups_remove_member($this->teams['blue'], $userid);
+        groups_add_member($this->teams['blue'], $userid);
+        $this->assertSame([$this->teams['red'] => 'answered', $this->teams['blue'] => 'open'], $this->rows($userid));
+    }
+
+    /**
+     * A team's hand-in from before the retention window is not written for a new member: retention deleted that work.
+     *
+     * @return void
+     */
+    public function test_a_hand_in_older_than_the_retention_window_is_not_written_again(): void {
+        global $DB;
+        set_config('retention_active', 1, 'block_feedback_tracker');
+        set_config('retention_days', 60, 'block_feedback_tracker');
+        $recent = $this->student('red');
+        $this->assertSame([$this->teams['red'] => 'open'], $this->rows($recent), 'Control: inside the window.');
+
+        $DB->set_field('assign_submission', 'timemodified', time() - 61 * DAYSECS, ['groupid' => $this->teams['red']]);
+        $this->assertSame([], $this->rows($this->student('red')));
+
+        set_config('retention_active', 0, 'block_feedback_tracker');
+        $this->assertSame([$this->teams['red'] => 'open'], $this->rows($this->student('red')), 'Control: no retention.');
+    }
+
+    /**
+     * Grade the red team's work for one member, as the activity does.
+     *
+     * @param int $userid
+     * @param int $when
+     * @return void
+     */
+    private function answer(int $userid, int $when): void {
+        global $DB;
+        $DB->insert_record('assign_grades', (object) [
+            'assignment' => $this->assign->id, 'userid' => $userid, 'attemptnumber' => 0, 'grader' => 2,
+            'timecreated' => $when, 'timemodified' => $when, 'grade' => 80.0,
+        ]);
+        submission_ledger::upsert_for_team_attempt((int) $this->assign->cmid, $this->teams['red'], 0);
+    }
 }

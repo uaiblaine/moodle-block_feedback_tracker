@@ -95,7 +95,7 @@ The assignment's own **"Needs grading"** count (its grading summary and the *Req
 | Submitted by someone who can grade (a teacher using *Switch role*, a TA) | Not counted, unless *Exclude grader submissions* is turned off | Counted |
 | Enrolment suspended or ended | Dropped by a background sweep that runs every two hours, so it can still count for a while | Dropped at once |
 | Marked, not yet released, with *Stop the clock at release* on | Pending | No longer needs grading |
-| Activity hidden or closed to a teacher by its own permissions | Left out of that teacher's lists and their counts; the block's and the dashboard's totals still count it, because they are one figure for the whole class | Not shown |
+| Activity hidden or closed to a teacher by its own permissions | Left out of that teacher's lists and their counts; the figures about a whole class still count it: the totals of the block, of the dashboard and at the top of the course report, and the report's academic days strip | Not shown |
 | Old rows an administrator dismissed with `cli/dismiss_legacy_pending.php` | Not counted | Still needs grading |
 | Scope | Every assignment in courses that have the block on the course page itself, visible courses only unless *Process hidden courses* is on | One assignment at a time |
 
@@ -122,7 +122,7 @@ The assignment's own **"Needs grading"** count (its grading summary and the *Req
 
 All settings live under *Site administration → Plugins → Blocks → Feedback Flow* and are stored as `block_feedback_tracker/<name>`. Changing one that the figures depend on re-queues every course's summary for recomputation.
 
-A change to the academic calendar or to a *Calendar behaviour* setting measures again, in the background, the submissions that are waiting and the work graded inside the recent-statistics window (`trend_window_days`, 30 days by default). Work graded before that keeps the hours it already has.
+A change to the academic calendar or to a *Calendar behaviour* setting measures again, in the background, the submissions that are waiting and the work graded inside the recent-statistics window (`trend_window_days`, 30 days by default). Work graded before that keeps the hours it already has. A pause of one course or group measures graded work again in that course or group only.
 
 - **Scoring**: the five score weights `weight_compliance` (0.40), `weight_median` (0.25), `weight_critical` (0.15), `weight_pending` (0.10) and `weight_trend` (0.10), rescaled at read time when their sum is not close to 1; the goal `sla_goal_hours` (24 effective hours) or `sla_goal_days` (2 business days); the waiting-time bands `bucket_thresholds_eff` (24, 48, 120 hours) or `bucket_thresholds_days` (2, 5, 10 days); and the score bands `score_thresholds_band` (90, 70, 40).
 - **Calendar behaviour**: `excludeweekends`, `excludeholidays`, `excluderecesses` and `enablebusinesshours` (all on), `weekendmask` (Saturday and Sunday), `timezone` (the server's) and `grading_during_pause_mode` (clipped: time inside a pause never counts).

@@ -11,11 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An activity closed to a teacher is left out of that teacher's lists.** The course report, the drill-down, the
   dashboard's "Grade now" list and the pause timeline checked the course only, so a teacher whose permission to open or
   grade one assignment was taken away, or who may not see hidden activities, still saw who had submitted there and
-  when. Those activities are now left out before anything is counted. The totals of the block and the dashboard are
-  one figure per class and still count them.
+  when. Those activities are now left out before anything is counted, and from the drill-down's Markers section. The
+  figures about a whole class still count them: the totals of the block, of the dashboard and at the top of the course
+  report, and the report's academic days strip.
 - **A cached answer leaves with the access it was given under.** For up to the cache's lifetime, somebody who had just
   lost a course or a group kept reading its figures on the block, the dashboard and the insights. The courses and
-  groups the viewer may see now are part of the cache key.
+  groups the viewer may see now are part of the cache key, and of the key of the pages the block keeps in the browser.
 - The calendar editor's *Delete* is a button that posts, not a link with the session key in its address.
 - **Turning off the cleanup of removed blocks keeps the histories that were waiting for it.** The task queued at the
   removal did not ask the setting again. A discard an administrator confirmed on the bulk removal page still runs.
@@ -27,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A calendar change also corrects recently graded work.** Only waiting submissions were measured again, so a holiday
   entered late stayed counted in the hours of what had been graded meanwhile. The hourly task now also measures the
   work graded inside the recent-statistics window (30 days by default) and the daily figures of those days. Older
-  graded work keeps its hours. The first run after a change does more work than usual, inside the task's time cap.
+  graded work keeps its hours. The first run after a change does more work than usual, inside the task's time cap. A
+  pause of one course or group measures only that course's or group's graded work again.
 - **One score per course.** The dashboard averaged the scores of a course's groups plainly while the block and the
   report weighted them by pending work, so one course showed two scores. All three now use the weighted one.
 - The comparison figure is named *Site median*: it always covered every scored class of the site, not a department.
@@ -38,13 +40,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed (version `2026100526`)
 - **A student who changes team answers for the new team's work.** The open row of the old team stayed and the new
-  team's hand-in got none. Work already answered stays where it was. The two-hourly reconciliation also finds a team
+  team's hand-in got none. Work already answered stays where it was, and work retention deleted is not written again. The two-hourly reconciliation also finds a team
   that left the activity's grouping, which raises no membership event.
 - The hourly recompute works through every stale waiting time in one run instead of one batch, so a large site's
-  figures no longer fall days behind.
+  figures no longer fall days behind, and a waiting time is refreshed by every hourly run.
 - The departed-participants sweep visits as many courses as its time allows; it stopped at a fixed number.
 - The end of a long recess is announced on its real last day, not at the edge of the days scanned.
-- A holiday or recess set not to pause the clock no longer opened a weekend.
+- A holiday or recess set not to pause the clock no longer opens a weekend. Where one of the two settings is off, the
+  upgrade has recent graded work measured again under that rule.
 - The daily figures of a clock-change day cover its 23 or 25 hours.
 - Releasing grades measures the hours up to the release; they were those of the last hourly pass. A submission answered
   before anybody was allocated to it no longer reports a queue time.
