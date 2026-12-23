@@ -47,6 +47,7 @@ import GradeLink from 'block_feedback_tracker/components/GradeLink';
 import ResponsivenessModule from 'block_feedback_tracker/components/ResponsivenessModule';
 import AcademicDaysStrip from 'block_feedback_tracker/components/AcademicDaysStrip';
 import StatusDistributionBar from 'block_feedback_tracker/components/StatusDistributionBar';
+import ReportSort from 'block_feedback_tracker/components/ReportSort';
 import Skeleton from 'block_feedback_tracker/components/Skeleton';
 import RetryNotice from 'block_feedback_tracker/components/RetryNotice';
 import ScheduledPauses from 'block_feedback_tracker/components/ScheduledPauses';
@@ -159,6 +160,7 @@ const SortableHeader = ({label, sortKey, currentKey, currentOrder, onClick}) => 
     }
     return html`
         <th scope="col"
+            aria-label=${label}
             class=${'bft-th-sortable' + (active ? ' is-active' : '')}
             aria-sort=${ariaSort}>
             <button type="button"
@@ -563,6 +565,7 @@ export default function PendingReportView({initial}) {
     // narrow screens (mirrors the dashboard courses table). Values match the
     // header strings so the card caption always equals its column header.
     const cols = {
+        student: i18n.drilldown_col_student,
         activity: i18n.drilldown_col_activity,
         'class': i18n.pendingreport_filter_class_label || 'Class',
         submitted: i18n.drilldown_col_submitted,
@@ -574,6 +577,11 @@ export default function PendingReportView({initial}) {
             : i18n.drilldown_col_status,
         lastsaved: i18n.drilldown_col_lastsaved || 'Last saved',
     };
+    // The sortable columns in table order, read by the headers and by the card layout's sort control.
+    const sortcolumns = (graded
+        ? ['student', 'activity', 'class', 'submitted', 'graded', 'effective', 'status']
+        : ['student', 'activity', 'class', 'submitted', 'effective', 'perceived', 'status']
+    ).map((key) => ({key, label: cols[key]}));
 
     /**
      * Toggle the collapse state, persisting it as a user preference.
@@ -624,6 +632,11 @@ export default function PendingReportView({initial}) {
             const textcol = key === 'student' || key === 'activity' || key === 'class';
             setSortOrder(textcol ? 'asc' : 'desc');
         }
+        setPage(0);
+    };
+
+    const handleOrder = (order) => {
+        setSortOrder(order);
         setPage(0);
     };
 
@@ -782,6 +795,8 @@ export default function PendingReportView({initial}) {
                         </select>
                     </label>
                 `}
+                <${ReportSort} columns=${sortcolumns} sort=${serverSort} order=${sortOrder}
+                    onSort=${handleSort} onOrder=${handleOrder} i18n=${i18n} />
                 <div class="bft-report-controls-spacer"></div>
                 <input type="search"
                        class="bft-search"
@@ -821,34 +836,11 @@ export default function PendingReportView({initial}) {
                     <table class="bft-report-table">
                         <thead>
                             <tr>
-                                <${SortableHeader} label=${i18n.drilldown_col_student}
-                                    sortKey="student" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                <${SortableHeader} label=${i18n.drilldown_col_activity}
-                                    sortKey="activity" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                <${SortableHeader} label=${(i18n.pendingreport_filter_class_label || 'Class')}
-                                    sortKey="class" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                <${SortableHeader} label=${i18n.drilldown_col_submitted}
-                                    sortKey="submitted" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                ${graded && html`
-                                    <${SortableHeader} label=${i18n.pendingreport_col_graded || 'Graded'}
-                                        sortKey="graded" currentKey=${serverSort}
+                                ${sortcolumns.map((column) => html`
+                                    <${SortableHeader} key=${column.key} label=${column.label}
+                                        sortKey=${column.key} currentKey=${serverSort}
                                         currentOrder=${sortOrder} onClick=${handleSort} />
-                                `}
-                                <${SortableHeader} label=${i18n.pendingreport_col_effective || 'Effective'}
-                                    sortKey="effective" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                ${!graded && html`
-                                    <${SortableHeader} label=${i18n.pendingreport_col_perceived || 'Perceived'}
-                                        sortKey="perceived" currentKey=${serverSort}
-                                        currentOrder=${sortOrder} onClick=${handleSort} />
-                                `}
-                                <${SortableHeader} label=${cols.status}
-                                    sortKey="status" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
+                                `)}
                                 <th class="bft-report-col-action">
                                     ${i18n.pendingreport_col_action || 'Action'}
                                 </th>

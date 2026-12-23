@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The settings texts for the weekend, the target in days, the reconciliation and the removal of the block say in plain
   words what each choice does, with an example, and so does the help of the bulk removal filters.
 - The report's table turns into cards up to tablet width (880 px instead of 640), where its eight columns did not fit.
+- The report can be sorted in the card layout, by two lists in the controls row. The clipped column headers, which
+  the keyboard still reached, leave the tab order there.
 - The Portuguese texts use one word for each person (estudante, avaliador) and no developer English.
 
 ### Fixed (version `2026100527`)
