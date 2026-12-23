@@ -27,10 +27,10 @@ declare(strict_types=1);
 namespace block_feedback_tracker\local\score;
 
 /**
- * Aggregates the per-group rollup table into the "department median" and
+ * Aggregates the per-group rollup table into the "site median" and
  * "top 10%" benchmarks shown in the block's peer-context panel.
  *
- * There is no department concept: the pool is every scored rollup row on the
+ * The figures' names say department and the pool does not: it is every scored rollup row on the
  * site, in every course, minus the card being compared. A card is a (course,
  * group) pair, and group id 0 is the ungrouped card of every course, so the
  * exclusion needs the course id to tell a course's own ungrouped row from the
@@ -46,6 +46,9 @@ class peer_stats {
 
     /** @var array<string, array<string, float|null>> Per-request memo, keyed by "courseid:groupid" of the excluded card. */
     private static array $cache = [];
+
+    /** @var array|null Per-request memo of the site's scored cards; null while unread. */
+    private static ?array $pool = null;
 
     /**
      * Peer benchmarks excluding one card. Returns nulls when fewer than
@@ -124,18 +127,20 @@ class peer_stats {
      */
     public static function reset_memo(): void {
         self::$cache = [];
+        self::$pool = null;
     }
 
     /**
      * Fetch the rollup rows that contribute to the peer pool. Only rows
      * with a non-null score are included — pending / brand-new courses
-     * shouldn't drag the benchmark.
+     * shouldn't drag the benchmark. The pool holds one row per class of the
+     * site, so a page of cards reads it once and each card leaves itself out.
      *
      * @return array<int, \stdClass>
      */
     private static function source_rows(): array {
         global $DB;
-        return $DB->get_records_select(
+        return self::$pool ??= $DB->get_records_select(
             'block_feedback_tracker_group',
             'responsiveness_score IS NOT NULL',
             null,

@@ -125,6 +125,7 @@ classes/
                              formatting (numfmt), bulk-removal rows
     payload/                 responsiveness_payload (block + WS share this)
     score/                   responsiveness_calculator (5-term formula) + peer_stats
+                             + course_score (the one mean of the group scores)
     sla/                     Ledger, rollup, observer, course_access gate
 cli/                         reset / recompute_all / recompute_one / backfill_* /
                              dismiss_legacy_pending maintenance scripts
@@ -683,6 +684,20 @@ background walk up to 100,000 rows. Judge a handler by those counts, not by
 how many loops or queries its source contains: a loop over one person's
 attempts or over a course's groups is within the contract.
 
+## What a calendar change recalculates (`local/sla/graded_recomputer.php`)
+
+Every new `calver` makes the hourly task measure the pending rows again. The
+answered rows inside `rollup_service::window_days()` (owner decision,
+2026-12-23), and then the stored daily figures of those days, follow
+`calendar::site_version()`, which only a change that reaches every course
+moves: a pause of one course or group marks its own rows (`remeasure_scope`,
+ten minutes later, for writers that had read the old pauses). Rows go in the
+order they were last measured and the days never wait for the last row, so
+frequent edits delay a figure and never starve it; keep both properties. Older answers keep
+their hours: no headline reads them, and the calendar rows they were measured
+with may be purged. A new measure of an answered row goes in
+`submission_ledger::measure_again()` too, or a calendar change leaves it behind.
+
 ## Reconciliation sweeps (`classes/task/reconcile_ledger.php`)
 
 Every sweep goes through `walk()`: a cheap **window** query fetches up to
@@ -813,10 +828,24 @@ identities are revealed.
 - **Grade links name the student through `graderUrl()` and
   `grader_filters::open()`.** Under anonymity a user id is refused, even beside
   a valid number: any answer that depends on both says whose number it is.
+- **A grade link is drawn by `components/GradeLink`**, never by hand: a gated
+  one posts the session key to `pages/open_grader.php`, which changes nothing
+  for any other request. No address carries the key (`js_php_lockstep_test`).
 - Missing numbers are created here, for the listed rows, under a lock. Core's
   `get_uniqueid_for_user()` writes `$SESSION->activegroup`, which a service
   declared `readonlysession` must not, and numbers the whole class.
 - Groups stay visible, because core shows them under anonymous marking.
+
+## Refused activities (`local/grading/activity_access.php`)
+
+The plugin's capabilities are per course. A list of submissions, and anything
+that opens one, also leaves out the activities `activity_access` says are
+refused to the viewer, before it counts (owner decision, 2026-12-23: only an
+explicit refusal, what the course gives and the activity takes, or a hidden
+activity). Whoever lacks `mod/assign:grade` in the course is refused nothing.
+The figures about a whole class still count those submissions, and the README
+says so: the totals of the block, of the dashboard and at the top of the course
+report (the class rollup), and the report's academic-days strip.
 
 ## Submission-status scope (submitted-only)
 
@@ -1016,6 +1045,15 @@ without one.
   `local\sla\group_access::visible_group_ids()` — `null` = unrestricted, `[]` =
   nothing visible (short-circuit), `int[]` = whitelist that **never** includes
   groupid 0 ("ungrouped" is unrestricted-only). Don't reimplement.
+- A service that names a group asks `group_access::unnamed_group_ids()` too: a
+  group core hides from the viewer is shown by its number
+  (`responsiveness_payload::fallback_group_name()`), its order included. The
+  figures and rows of that group stay, unrestricted or not. Every file that reads
+  group records asks it or has its reason in `hidden_group_names_test`.
+- A cached answer built from what a viewer may see carries that in its key
+  (`dashboard_scope::digest()`, or `responsiveness_payload::groups_stamp()`,
+  which covers the names too and which the browser's kept pages use), or it
+  outlives a lost course, group or name.
 
 ## Capability checks
 

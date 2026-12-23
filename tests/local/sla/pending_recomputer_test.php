@@ -223,4 +223,27 @@ final class pending_recomputer_test extends \advanced_testcase {
 
         academic_time::reset_memos();
     }
+
+    /**
+     * Every hourly run refreshes every waiting row, also when the run before took longer to reach it.
+     *
+     * @return void
+     */
+    public function test_a_quick_run_after_a_slow_one_refreshes_every_row(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        $start = time() - 2 * HOURSECS;
+        $id = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker')->create_ledger_row([
+            'timesubmitted' => $start - DAYSECS,
+            'effectiveasof' => $start - HOURSECS,
+            'effectivecalver' => calendar::current_version(),
+        ]);
+
+        $this->assertSame(1, pending_recomputer::recompute_stale(1000, 7300, $start + 40)['count'], 'Control.');
+        $this->assertSame(1, pending_recomputer::recompute_stale(1000, 7300, $start + HOURSECS)['count']);
+
+        $asof = (int) $DB->get_field('block_feedback_tracker_sub', 'effectiveasof', ['id' => $id], MUST_EXIST);
+        $this->assertSame($start + HOURSECS, $asof);
+    }
 }

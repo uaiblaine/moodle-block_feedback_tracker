@@ -127,6 +127,9 @@ class restore_feedback_tracker_block_structure_step extends restore_structure_st
                     $row->$field = $this->apply_date_offset($row->$field);
                 }
             }
+            /* Measured under the calendar of the site it came from: the hourly
+             * task measures recent rows again under this one's. */
+            $row->effectivecalver = 0;
             $subids[$oldid] = [(int) $DB->insert_record('block_feedback_tracker_sub', $row), $cmid];
             $groupids[(int) $row->groupid] = true;
         }

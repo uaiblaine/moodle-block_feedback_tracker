@@ -29,6 +29,7 @@ namespace block_feedback_tracker\local\payload;
 use block_feedback_tracker\local\calendar\calendar;
 use block_feedback_tracker\local\calendar\upcoming_pauses;
 use block_feedback_tracker\local\plaintext;
+use block_feedback_tracker\local\score\course_score;
 use block_feedback_tracker\local\score\peer_stats;
 use block_feedback_tracker\local\sla\activity_schedule;
 use block_feedback_tracker\local\sla\bucket;
@@ -45,6 +46,22 @@ use block_feedback_tracker\local\sla\bucket;
 class responsiveness_payload {
     /** Session cache TTL in seconds. */
     public const CACHE_TTL = 900;
+
+    /**
+     * A short stamp of the groups a viewer may see and of those whose names
+     * they may not read, for the key of an answer built from them.
+     *
+     * The block's page carries it too, for the pages the browser keeps.
+     *
+     * @param int $courseid
+     * @param int $userid
+     * @return string Safe in a cache key.
+     */
+    public static function groups_stamp(int $courseid, int $userid): string {
+        $visible = \block_feedback_tracker\local\sla\group_access::visible_group_ids($courseid, $userid);
+        $unnamed = \block_feedback_tracker\local\sla\group_access::unnamed_group_ids($courseid, $userid);
+        return ($visible === null ? 'all' : sha1(implode(',', $visible))) . '_' . sha1(implode(',', $unnamed));
+    }
 
     /**
      * Build the payload for one course as seen by one user.
@@ -82,9 +99,17 @@ class responsiveness_payload {
         // counts, so it is part of the key — flipping the display unit takes
         // effect on the next fetch instead of waiting out the TTL. So is the
         // language: the payload carries localised strings and names filtered
-        // in the current language, which a language switch must not reuse.
+        // in the current language, which a language switch must not reuse. So
+        // are the groups the viewer may see now, decided before the cache is
+        // read: the answer of somebody who has since lost a group must not match.
+        // Null = unrestricted; array = named-group whitelist (empty = a teacher
+        // in separate groups mode with no group, for whom nothing renders).
+        $visible = \block_feedback_tracker\local\sla\group_access::visible_group_ids($courseid, $userid);
+        // The panel is on by default: only an explicit '0' turns it off, and then its site-wide pool is not read.
+        $showpeer = get_config('block_feedback_tracker', 'show_peer_context') !== '0';
         $key = calendar::current_version() . '_' . $userid . '_' . $courseid
-            . (bucket::use_day_thresholds() ? '_d' : '');
+            . (bucket::use_day_thresholds() ? '_d' : '')
+            . ($showpeer ? '' : '_nopeer');
         if ($limit > 0) {
             $key .= '_' . $offset . '_' . $limit;
         }
@@ -92,6 +117,7 @@ class responsiveness_payload {
             $key .= '_' . $sort;
         }
         $key .= '_' . current_language();
+        $key .= '_' . self::groups_stamp($courseid, $userid);
         if (!$force) {
             $cached = $cache->get($key);
             if (
@@ -105,13 +131,6 @@ class responsiveness_payload {
 
         $course = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
         $groupmode = (int) groups_get_course_groupmode($course);
-
-        // Delegate the visibility decision (NOGROUPS / accessallgroups /
-        // VISIBLEGROUPS / SEPARATEGROUPS) to the shared helper used by the
-        // WS endpoints. null = unrestricted; array = named-group whitelist
-        // (empty = SEPARATEGROUPS teacher with no group membership →
-        // nothing renders).
-        $visible = \block_feedback_tracker\local\sla\group_access::visible_group_ids($courseid, $userid);
 
         // A restricted user with zero visible groups has nothing to render —
         // short-circuit to an empty (but well-formed) paginated result. This
@@ -174,7 +193,9 @@ class responsiveness_payload {
         }
         $groupnames = [];
         if (!empty($pagegroupids)) {
-            $namerows = $DB->get_records_list('groups', 'id', $pagegroupids, '', 'id, name');
+            $unnamed = \block_feedback_tracker\local\sla\group_access::unnamed_group_ids($courseid, $userid);
+            // One left out here falls back to its number below, title and custom fields alike.
+            $namerows = $DB->get_records_list('groups', 'id', array_diff($pagegroupids, $unnamed), '', 'id, name');
             foreach ($namerows as $nr) {
                 $groupnames[(int) $nr->id] = plaintext::format((string) $nr->name, $coursecontext);
             }
@@ -186,7 +207,11 @@ class responsiveness_payload {
         // Pre-compute the trend-sparkline window once. 14 days (two weeks)
         // frames the rolling 7-day-vs-prior-7-day comparison and fits the
         // block's narrow sparkline; the recent-stats window stays 30 days.
-        $trendwindow = self::trend_window(14);
+        $trendseries = self::trend_series(
+            $courseid,
+            array_map(static fn($r): int => (int) $r->groupid, array_values($rollups)),
+            self::trend_window(14)
+        );
 
         // Upcoming-pause notice: calendar days plus site and course pauses
         // (group pauses are not included), so it is attached identically to
@@ -212,8 +237,8 @@ class responsiveness_payload {
                 $name = $resolved['title'];
                 $subtitle = $resolved['subtitle'];
             }
-            $series = self::trend_series_for_group($courseid, $gid, $trendwindow);
-            $peer = peer_stats::for_exclusion($gid, $courseid);
+            $series = $trendseries[$gid];
+            $peer = $showpeer ? peer_stats::for_exclusion($gid, $courseid) : null;
             $activities = $gid > 0 ? activity_schedule::for_group($activitycatalog, $gid) : [];
             $payloadgroups[] = self::group_payload(
                 $gid,
@@ -272,10 +297,8 @@ class responsiveness_payload {
 
     /**
      * Pending-weighted mean of per-group responsiveness scores over the
-     * visible rollup rows, mirroring the JS overallScore() so the block's
-     * banner matches the headline figure regardless of pagination. Groups
-     * with no score are excluded; each contributing group's weight is
-     * max(1, pending).
+     * visible rollup rows ({@see course_score}), so the block's banner matches
+     * the headline figure regardless of pagination.
      *
      * @param string $where WHERE fragment already scoping course + visibility.
      * @param array $params Bound params for $where.
@@ -283,16 +306,10 @@ class responsiveness_payload {
      */
     private static function overall_score(string $where, array $params): ?float {
         global $DB;
-        $weight = 'CASE WHEN pending > 1 THEN pending ELSE 1 END';
-        $sql = "SELECT SUM(responsiveness_score * ($weight)) AS wsum,
-                       SUM($weight) AS wtot
+        $sql = "SELECT " . course_score::sql_sums() . "
                   FROM {block_feedback_tracker_group}
-                 WHERE $where AND responsiveness_score IS NOT NULL";
-        $agg = $DB->get_record_sql($sql, $params);
-        if (!$agg || $agg->wtot === null || (float) $agg->wtot <= 0) {
-            return null;
-        }
-        return (float) $agg->wsum / (float) $agg->wtot;
+                 WHERE $where";
+        return course_score::from_row($DB->get_record_sql($sql, $params));
     }
 
     /**
@@ -350,9 +367,11 @@ class responsiveness_payload {
     }
 
     /**
-     * Display name for a rollup row whose group no longer exists in {groups}.
+     * Display name for a rollup row whose group no longer exists in {groups},
+     * or whose name core does not show the viewer
+     * ({@see \block_feedback_tracker\local\sla\group_access::unnamed_group_ids()}).
      *
-     * Public so get_report_scopes names such a row the same way as the block.
+     * Public so every service names such a row the same way as the block.
      *
      * @param int $groupid The rollup row's group id.
      * @return string Localised plain text, e.g. "Group #42".
@@ -599,44 +618,45 @@ class responsiveness_payload {
     }
 
     /**
-     * Look up the trend rows for one (course, group) and return them aligned
-     * to the supplied date window, with null for missing days.
+     * The trend series of a page's groups, read in one query and aligned to
+     * the supplied date window, with null for missing days.
      *
      * @param int $courseid Course ID.
-     * @param int $groupid Group ID.
+     * @param int[] $groupids Group ids, 0 included.
      * @param array $window YYYYMMDD ints, oldest → newest.
-     * @return array
+     * @return array<int, array> One series per group id asked for.
      */
-    private static function trend_series_for_group(int $courseid, int $groupid, array $window): array {
+    private static function trend_series(int $courseid, array $groupids, array $window): array {
         global $DB;
+        if (!$groupids) {
+            return [];
+        }
 
-        $first = (int) reset($window);
-        $last = (int) end($window);
+        [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, 'tgrp');
         $rows = $DB->get_records_select(
             'block_feedback_tracker_trend',
-            'courseid = :courseid AND groupid = :groupid AND day >= :first AND day <= :last',
-            [
+            "courseid = :courseid AND groupid $insql AND day >= :first AND day <= :last",
+            $params + [
                 'courseid' => $courseid,
-                'groupid'  => $groupid,
-                'first'    => $first,
-                'last'     => $last,
+                'first'    => (int) reset($window),
+                'last'     => (int) end($window),
             ],
-            'day ASC',
-            'id, day, medianh_eff'
+            '',
+            'id, groupid, day, medianh_eff'
         );
 
-        $bymd = [];
+        $byday = [];
         foreach ($rows as $r) {
-            $bymd[(int) $r->day] = $r->medianh_eff !== null ? (float) $r->medianh_eff : null;
+            $byday[(int) $r->groupid][(int) $r->day] = $r->medianh_eff !== null ? (float) $r->medianh_eff : null;
         }
 
-        $series = [];
-        foreach ($window as $ymd) {
-            $series[] = [
-                'day'   => $ymd,
-                'value' => $bymd[$ymd] ?? null,
-            ];
+        $out = [];
+        foreach ($groupids as $gid) {
+            $out[$gid] = array_map(
+                static fn(int $ymd): array => ['day' => $ymd, 'value' => $byday[$gid][$ymd] ?? null],
+                $window
+            );
         }
-        return $series;
+        return $out;
     }
 }

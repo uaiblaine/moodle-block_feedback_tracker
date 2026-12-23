@@ -136,6 +136,29 @@ final class upcoming_pauses_test extends \advanced_testcase {
     }
 
     /**
+     * A recess entered day by day keeps its last day from the first notice to
+     * the end, however long it is.
+     *
+     * @return void
+     */
+    public function test_a_long_recess_is_announced_with_its_last_day(): void {
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        for ($day = 14; $day <= 31; $day++) {
+            $this->add_cday(20260700 + $day, 'recess');
+        }
+
+        foreach (['2026-07-11 12:00:00', '2026-07-14 09:00:00', '2026-07-22 09:00:00'] as $now) {
+            $result = upcoming_pauses::for_course_group(0, 0, $this->ts($now));
+            $this->assertCount(1, $result, $now);
+            $this->assertSame($this->ts('2026-07-14 00:00:00'), $result[0]['start'], $now);
+            $this->assertSame($this->ts('2026-08-01 00:00:00'), $result[0]['end'], $now);
+        }
+        // Control: four days before it starts the recess is not announced at all.
+        $this->assertSame([], upcoming_pauses::for_course_group(0, 0, $this->ts('2026-07-10 12:00:00')));
+    }
+
+    /**
      * Manual pause windows respect course scoping.
      *
      * @return void

@@ -118,7 +118,8 @@ class get_report_scopes extends external_api {
         }
         $groupnames = [];
         if (!empty($gids)) {
-            foreach ($DB->get_records_list('groups', 'id', $gids, '', 'id, name') as $nr) {
+            $named = array_diff($gids, group_access::unnamed_group_ids($courseid, (int) $USER->id));
+            foreach ($DB->get_records_list('groups', 'id', $named, '', 'id, name') as $nr) {
                 $groupnames[(int) $nr->id] = plaintext::format((string) $nr->name, $context);
             }
         }
