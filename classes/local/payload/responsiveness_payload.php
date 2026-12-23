@@ -48,15 +48,19 @@ class responsiveness_payload {
     public const CACHE_TTL = 900;
 
     /**
-     * A short stamp of the groups a viewer may see, for the key of an answer built from them.
+     * A short stamp of the groups a viewer may see and of those whose names
+     * they may not read, for the key of an answer built from them.
      *
      * The block's page carries it too, for the pages the browser keeps.
      *
-     * @param int[]|null $visible What {@see \block_feedback_tracker\local\sla\group_access::visible_group_ids()} returned.
+     * @param int $courseid
+     * @param int $userid
      * @return string Safe in a cache key.
      */
-    public static function groups_stamp(?array $visible): string {
-        return $visible === null ? 'all' : sha1(implode(',', $visible));
+    public static function groups_stamp(int $courseid, int $userid): string {
+        $visible = \block_feedback_tracker\local\sla\group_access::visible_group_ids($courseid, $userid);
+        $unnamed = \block_feedback_tracker\local\sla\group_access::unnamed_group_ids($courseid, $userid);
+        return ($visible === null ? 'all' : sha1(implode(',', $visible))) . '_' . sha1(implode(',', $unnamed));
     }
 
     /**
@@ -113,10 +117,7 @@ class responsiveness_payload {
             $key .= '_' . $sort;
         }
         $key .= '_' . current_language();
-        $key .= '_' . self::groups_stamp($visible);
-        // So are the groups whose names the viewer may not read.
-        $unnamed = \block_feedback_tracker\local\sla\group_access::unnamed_group_ids($courseid, $userid);
-        $key .= '_' . sha1(implode(',', $unnamed));
+        $key .= '_' . self::groups_stamp($courseid, $userid);
         if (!$force) {
             $cached = $cache->get($key);
             if (
@@ -192,6 +193,7 @@ class responsiveness_payload {
         }
         $groupnames = [];
         if (!empty($pagegroupids)) {
+            $unnamed = \block_feedback_tracker\local\sla\group_access::unnamed_group_ids($courseid, $userid);
             // One left out here falls back to its number below, title and custom fields alike.
             $namerows = $DB->get_records_list('groups', 'id', array_diff($pagegroupids, $unnamed), '', 'id, name');
             foreach ($namerows as $nr) {

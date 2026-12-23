@@ -1,1 +1,1 @@
-s/\$key \.= '_' \. self::groups_stamp\(\$visible\);/\$key .= '_x';/;
+s/\$key \.= '_' \. self::groups_stamp\(\$courseid, \$userid\);/\$key .= '_x';/;

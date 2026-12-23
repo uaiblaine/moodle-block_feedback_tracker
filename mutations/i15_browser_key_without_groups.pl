@@ -1,1 +1,1 @@
-s/group_access::visible_group_ids\(\$courseid, \(int\) \$USER->id\)/group_access::visible_group_ids(\$courseid, 0) ? [] : []/;
+s/\\block_feedback_tracker\\local\\payload\\responsiveness_payload::groups_stamp\(\s*\$courseid,\s*\(int\) \$USER->id\s*\)/'x'/;

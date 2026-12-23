@@ -1051,8 +1051,9 @@ without one.
   figures and rows of that group stay, unrestricted or not. Every file that reads
   group records asks it or has its reason in `hidden_group_names_test`.
 - A cached answer built from what a viewer may see carries that in its key
-  (`dashboard_scope::digest()`, or the visible groups), or it outlives a lost
-  course or group.
+  (`dashboard_scope::digest()`, or `responsiveness_payload::groups_stamp()`,
+  which covers the names too and which the browser's kept pages use), or it
+  outlives a lost course, group or name.
 
 ## Capability checks
 

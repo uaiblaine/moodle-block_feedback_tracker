@@ -30,6 +30,7 @@
  */
 
 import {html} from 'block_feedback_tracker/lib/preact';
+import CardSort from 'block_feedback_tracker/components/CardSort';
 import ScoreRing from 'block_feedback_tracker/components/ScoreRing';
 import Sparkline from 'block_feedback_tracker/components/Sparkline';
 import {bandForScore, colourFor} from 'block_feedback_tracker/lib/bands';
@@ -57,7 +58,10 @@ const SortHeader = ({label, sortKey, currentKey, currentOrder, onClick, i18n}) =
     }
     const sortlabel = (i18n.dashboard_sort_by || 'Sort by {$a}').replace('{$a}', label);
     return html`
-        <th scope="col" class=${'bft-th-sortable' + (active ? ' is-active' : '')} aria-sort=${ariasort}>
+        <th scope="col"
+            aria-label=${label}
+            class=${'bft-th-sortable' + (active ? ' is-active' : '')}
+            aria-sort=${ariasort}>
             <button type="button"
                     class="bft-th-sortable-btn"
                     aria-label=${sortlabel}
@@ -74,13 +78,14 @@ const SortHeader = ({label, sortKey, currentKey, currentOrder, onClick, i18n}) =
  * @param {object} props.i18n
  * @param {string|null} props.sortKey
  * @param {string} props.sortOrder
- * @param {Function} props.onSort     Receives sortKey on header click.
+ * @param {Function} props.onSort     Receives the key of the column to sort by; the current one turns the order round.
+ * @param {Function} props.onOrder    Receives 'asc' or 'desc'.
  * @param {object|null} props.thresholds
  * @param {number|null} [props.goal]  Target time in hours; drives the trend improvement zone.
  * @param {object} [props.config]     Config bundle (effective-time display unit).
  * @returns {object} vnode
  */
-export default function CoursesTable({rows, i18n, sortKey, sortOrder, onSort, thresholds, goal = null, config}) {
+export default function CoursesTable({rows, i18n, sortKey, sortOrder, onSort, onOrder, thresholds, goal = null, config}) {
     if (!Array.isArray(rows) || rows.length === 0) {
         return html`
             <div class="bft-empty">
@@ -110,27 +115,27 @@ export default function CoursesTable({rows, i18n, sortKey, sortOrder, onSort, th
         effective: i18n.hero_effective_eyebrow || 'Effective',
         trend: i18n.trend_window_label,
     };
+    // The sortable columns in table order, read by the headers and by the card layout's sort control.
+    const sortcolumns = [
+        {key: 'coursename', label: cols.course},
+        {key: 'avgscore', label: cols.avgscore},
+        {key: 'pending', label: cols.pending},
+        {key: 'critical', label: cols.critical},
+        {key: effectivekey, label: cols.effective},
+    ];
 
     return html`
         <div class="bft-courses-table-wrap">
+        <${CardSort} columns=${sortcolumns} sort=${sortKey} order=${sortOrder}
+            onSort=${onSort} onOrder=${onOrder} i18n=${i18n} />
         <table class="bft-courses-table">
             <thead>
                 <tr>
-                    <${SortHeader} label=${cols.course}
-                        sortKey="coursename" currentKey=${sortKey} currentOrder=${sortOrder}
-                        onClick=${onSort} i18n=${i18n} />
-                    <${SortHeader} label=${cols.avgscore}
-                        sortKey="avgscore" currentKey=${sortKey} currentOrder=${sortOrder}
-                        onClick=${onSort} i18n=${i18n} />
-                    <${SortHeader} label=${cols.pending}
-                        sortKey="pending" currentKey=${sortKey} currentOrder=${sortOrder}
-                        onClick=${onSort} i18n=${i18n} />
-                    <${SortHeader} label=${cols.critical}
-                        sortKey="critical" currentKey=${sortKey} currentOrder=${sortOrder}
-                        onClick=${onSort} i18n=${i18n} />
-                    <${SortHeader} label=${cols.effective}
-                        sortKey=${effectivekey} currentKey=${sortKey} currentOrder=${sortOrder}
-                        onClick=${onSort} i18n=${i18n} />
+                    ${sortcolumns.map((column) => html`
+                        <${SortHeader} key=${column.key} label=${column.label}
+                            sortKey=${column.key} currentKey=${sortKey} currentOrder=${sortOrder}
+                            onClick=${onSort} i18n=${i18n} />
+                    `)}
                     <th scope="col">${cols.trend}</th>
                     <th scope="col">
                         <span class="bft-sr-only">${i18n.dashboard_open_course || 'Open'}</span>
