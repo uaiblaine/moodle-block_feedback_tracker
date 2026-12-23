@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (version `2026100528`)
+- **Grading a student's new team no longer rewrites the answer their old team got.** On an activity with team submissions,
+  a student who changed team after an answer had that record measured again from the new team's hand-in as soon as the
+  new team was graded. The old answer stays as it was recorded. The new team's work gets a record of its own when it is
+  handed in after that answer, when a new mark is given to the student (the grade history tells it by its value or its
+  grader; releasing a grade or allocating a marker gives none), or when the mark is taken back. A grade typed into the
+  gradebook for the old team does not count as the new team's answer, on any attempt. A student who comes back to a team
+  uses the record they had there. Records rewritten before this version stay as they are.
+- A student who changed team no longer counts twice, or not at all, in the class figures: one record is the live one.
+- With *Stop the clock at release, not at marking* on, a mark not released yet stays with the team it was given to.
+- **Releases and gradebook grades reach every member of a team.** They were missed for the members who had not saved the
+  team's work themselves, until the reconciler found them.
+- A student who joins a team that has handed in waits from its hand-in like the other members, not from its last edit.
+- Open work whose team changed through the activity's grouping is timed from the new team's hand-in.
+- **Allocating another marker after the answer no longer changes the answered record.** It took the new marker's name and
+  lost its turnaround time. It keeps both now; the new marker gets the work still open and what is handed in later. If the
+  mark is taken back, the work goes to the marker allocated by then. Turnaround times lost before this version stay lost.
+- The reconciler stopped asking, on every pass, for a repair of a team none of whose members could get a record.
+- In the dashboard's cards, the *Last 14 days* row of a course without a chart is as tall as the other rows.
+
+### Changed (version `2026100528`)
+- **New hand-ins, gradebook grades and releases no longer wait behind the hourly update.** Every hour the plugin queues each
+  class with waiting work again, and a class where somebody had just handed in joined the end of that line: with 1,000
+  classes queued and the default batch of 200, about 25 minutes. Up to half of each run now goes to new work, and the
+  oldest entries keep the other half. Grades saved in the activity already had a task of their own.
+
+No database changes.
+
 ### Security (version `2026100527`)
 - **The session key left the grade links.** A link that has to clear saved grader filters first carried the key in its
   address, where it stayed in the browser's history and in the server's log. It now posts the key, and
