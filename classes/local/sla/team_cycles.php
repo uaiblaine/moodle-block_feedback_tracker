@@ -43,9 +43,14 @@ namespace block_feedback_tracker\local\sla;
  * - What it handed in after every other team's answer opens a cycle.
  * - What it had already handed in by then counts as answered with it, as core
  *   counts it, until the activity says otherwise: a mark given since opens a
- *   cycle, unless this team has its answer; a mark taken back leaves the
- *   team's work waiting.
+ *   cycle, unless this team has its answer to that hand-in; a mark taken back
+ *   leaves the team's work waiting.
  * - Everything else is history and is left alone.
+ *
+ * A cycle once open follows core's rule for work that needs grading: a grade
+ * row newer than the hand-in answers it. So a release of the old mark, or a
+ * marker allocated under it, answers what the new team handed in after that
+ * mark, as it does in the assignment itself.
  */
 final class team_cycles {
     /** Write the given row. */
@@ -110,6 +115,13 @@ final class team_cycles {
                 $last = $row;
             }
         }
+        if ($own !== null && $own->timedismissed !== null) {
+            // Dismissed work stays out of every population after another team's cycle too; what came later is judged afresh.
+            if ($handin <= (int) $own->timedismissed) {
+                return ['action' => self::LEAVE, 'row' => $own] + $result;
+            }
+            $own = null;
+        }
         if ($last === null) {
             return $result;
         }
@@ -126,7 +138,8 @@ final class team_cycles {
         if (self::is_withdrawn($last, $state)) {
             return $own !== null ? ['row' => $own] + $result : ['action' => self::OPEN] + $result;
         }
-        if ($own === null && $state['hasmark'] && $state['timemarked'] > $answered) {
+        $unanswered = $own === null || self::answered_at($own) < $handin;
+        if ($unanswered && $state['hasmark'] && $state['timemarked'] > $answered) {
             // Where the other teams were answered in the gradebook only, the activity had no mark yet.
             $given = $marked
                 ? self::given_since((int) $assign->id, (int) $grade->userid, $answered)
@@ -216,8 +229,11 @@ final class team_cycles {
      * {assign_grades}.timemodified cannot tell: core restamps it when a grade
      * is released, a marker allocated or a workflow state changed, with the
      * mark untouched. The gradebook's history keeps the value and the grader of
-     * each save, so a mark is new when either changed. The value is compared
-     * as a share of its scale, which a change of the maximum grade keeps.
+     * each save, so a mark is new when either changed. Only what the activity
+     * pushed for a grader is read: core also records a student's own hand-in,
+     * an override and a recalculation there. A value is the same when either
+     * the number or its share of the scale is, since a new maximum may keep one
+     * or the other.
      *
      * Null also when the history cannot say: it is switched off or pruned, only
      * one mark ever reached the gradebook, or the same teacher gave the same
@@ -236,8 +252,15 @@ final class team_cycles {
                JOIN {grade_grades_history} h ON h.itemid = gi.id AND h.userid = :userid
               WHERE gi.itemtype = :itemtype AND gi.itemmodule = :itemmodule
                 AND gi.iteminstance = :assignid AND gi.itemnumber = 0
+                AND h.source = :source AND h.usermodified <> h.userid
            ORDER BY h.timemodified ASC, h.id ASC",
-            ['userid' => $userid, 'itemtype' => 'mod', 'itemmodule' => 'assign', 'assignid' => $assignid]
+            [
+                'userid' => $userid,
+                'itemtype' => 'mod',
+                'itemmodule' => 'assign',
+                'assignid' => $assignid,
+                'source' => 'mod/assign',
+            ]
         );
         $before = null;
         foreach ($history as $entry) {
@@ -250,7 +273,8 @@ final class team_cycles {
                 $before = $entry;
             } else if (
                 (int) $entry->usermodified !== (int) $before->usermodified
-                || abs(self::share($entry) - self::share($before)) > 0.00001
+                || (abs((float) $entry->rawgrade - (float) $before->rawgrade) > 0.00001
+                    && abs(self::share($entry) - self::share($before)) > 0.00001)
             ) {
                 return (int) $entry->timemodified;
             }

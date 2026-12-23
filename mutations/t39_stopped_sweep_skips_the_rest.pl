@@ -1,0 +1,1 @@
+s/\$cursor = \$this->stoppedat;/;/;

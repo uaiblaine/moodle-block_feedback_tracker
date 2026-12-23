@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Grading a student's new team no longer rewrites the answer their old team got.** On an activity with team submissions,
   a student who changed team after an answer had that record measured again from the new team's hand-in as soon as the
   new team was graded. The old answer stays as it was recorded. The new team's work gets a record of its own when it is
-  handed in after that answer, when a new mark is given to the student (the grade history tells it by its value or its
-  grader; releasing a grade or allocating a marker gives none), or when the mark is taken back. A grade typed into the
+  handed in after that answer, when a grader gives the student a new mark (the grade history tells it by its value or its
+  grader), or when the mark is taken back. When the new team handed in after the old answer, releasing the old mark or
+  allocating a marker counts as its answer, as it does in the assignment itself. A grade typed into the
   gradebook for the old team does not count as the new team's answer, on any attempt. A student who comes back to a team
   uses the record they had there. Records rewritten before this version stay as they are.
 - A student who changed team no longer counts twice, or not at all, in the class figures: one record is the live one.
@@ -24,10 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Allocating another marker after the answer no longer changes the answered record.** It took the new marker's name and
   lost its turnaround time. It keeps both now; the new marker gets the work still open and what is handed in later. If the
   mark is taken back, the work goes to the marker allocated by then. Turnaround times lost before this version stay lost.
-- The reconciler stopped asking, on every pass, for a repair of a team none of whose members could get a record.
+- The reconciler stopped asking, on every pass, for repairs that would change nothing, and keeps to its time limit while it
+  looks for teams without records.
+- Work an administrator dismissed stays dismissed when its student comes back from another team.
 - In the dashboard's cards, the *Last 14 days* row of a course without a chart is as tall as the other rows.
 
 ### Changed (version `2026100528`)
+- **The hourly update leaves a waiting class in its place in the queue.** It sent every one to the end, so with more classes
+  than an hour can serve (2,400 by default) some were never recalculated.
 - **New hand-ins, gradebook grades and releases no longer wait behind the hourly update.** Every hour the plugin queues each
   class with waiting work again, and a class where somebody had just handed in joined the end of that line: with 1,000
   classes queued and the default batch of 200, about 25 minutes. Up to half of each run now goes to new work, and the

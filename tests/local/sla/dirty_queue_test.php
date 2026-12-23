@@ -134,6 +134,64 @@ final class dirty_queue_test extends \advanced_testcase {
     }
 
     /**
+     * The hourly pass leaves a queued tuple in its place, so that a queue longer than an hour of drains is served whole;
+     * anything somebody did still refreshes it.
+     *
+     * @return void
+     */
+    public function test_the_hourly_pass_leaves_a_queued_tuple_where_it_is(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $stamp = fn(int $courseid): int => (int) $DB->get_field(
+            'block_feedback_tracker_queue',
+            'timeenqueued',
+            ['courseid' => $courseid]
+        );
+        dirty_queue::enqueue(1, 0, dirty_queue::REASON_WINDOW);
+        $DB->set_field('block_feedback_tracker_queue', 'timeenqueued', 100, ['courseid' => 1]);
+        dirty_queue::enqueue(1, 0, dirty_queue::REASON_WINDOW);
+        $this->assertSame(100, $stamp(1));
+        dirty_queue::enqueue(1, 0, dirty_queue::REASON_GRADE);
+        $this->assertGreaterThan(100, $stamp(1), 'Control.');
+        $DB->delete_records('block_feedback_tracker_queue');
+
+        // Ten classes, three hours of passes, two runs an hour of two each.
+        $served = [];
+        for ($hour = 0; $hour < 3; $hour++) {
+            for ($courseid = 1; $courseid <= 10; $courseid++) {
+                dirty_queue::enqueue($courseid, 0, dirty_queue::REASON_WINDOW);
+            }
+            for ($run = 0; $run < 2; $run++) {
+                foreach (dirty_queue::pop_batch(2) as $row) {
+                    $served[(int) $row->courseid] = true;
+                    $DB->delete_records('block_feedback_tracker_queue', ['id' => $row->id]);
+                }
+            }
+            $DB->execute('UPDATE {block_feedback_tracker_queue} SET timeenqueued = timeenqueued - 3600');
+        }
+        $this->assertCount(10, $served);
+    }
+
+    /**
+     * Deleting an activity queues its classes as a walk over many rows, not as somebody's hand-in.
+     *
+     * @return void
+     */
+    public function test_deleting_an_activity_is_not_new_work(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker')->create_ledger_row(['cmid' => 77001]);
+        $DB->delete_records('block_feedback_tracker_queue');
+
+        submission_ledger::delete_for_cm(77001);
+
+        $this->assertSame(
+            [dirty_queue::REASON_BULK],
+            $DB->get_fieldset_select('block_feedback_tracker_queue', 'reason', '1 = 1')
+        );
+    }
+
+    /**
      * A run cut short serves new work and the backlog in turns, and a batch of one is read as two so that it can. A walk
      * over many rows queues nobody's action, also when it ends in an exception.
      *
