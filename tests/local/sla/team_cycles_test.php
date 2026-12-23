@@ -600,6 +600,41 @@ final class team_cycles_test extends \advanced_testcase {
     }
 
     /**
+     * The same mark saved again measures no hand-in made while the member was away, where the other team was answered
+     * in the gradebook only: the activity's one mark is this team's own, and the history says it is not new.
+     *
+     * @return void
+     */
+    public function test_the_same_mark_again_measures_no_hand_in_while_away(): void {
+        global $DB, $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->build();
+        $userid = $this->marked_in_red();
+        $DB->set_field('assign_submission', 'timemodified', $this->marked + 60, ['groupid' => $this->teams['blue']]);
+        $this->move($userid, 'red', 'blue');
+        $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $this->assign->id,
+            'itemnumber' => 0]);
+        $item->update_final_grade($userid, 90, 'gradebook');
+        $at = $this->marked + 600;
+        $DB->set_field('grade_grades', 'overridden', $at, ['userid' => $userid, 'itemid' => $item->id]);
+        $DB->set_field_select('grade_grades_history', 'timemodified', $at, 'timemodified > ?', [$at]);
+        $DB->delete_records('block_feedback_tracker_sub', ['userid' => $userid, 'teamgroupid' => $this->teams['blue']]);
+        $this->write('blue');
+        $DB->set_field('assign_submission', 'timemodified', $this->marked + 300, ['groupid' => $this->teams['red']]);
+        $this->move($userid, 'blue', 'red');
+        $before = $this->rows($userid);
+        $this->assertCount(2, $before);
+
+        \grade_grade::fetch(['itemid' => $item->id, 'userid' => $userid])->set_overridden(false);
+        $this->mark($userid, '80');
+        $this->assertCount(2, $this->rows($userid), 'Nobody gave a new mark.');
+
+        // The control: another mark does.
+        $this->mark($userid, '95');
+        $this->assertCount(3, $this->rows($userid));
+    }
+
+    /**
      * The sweep for missing team rows stops inside a window when its time is spent, after one team at least, and the
      * next pass goes on with the team it had not asked about.
      *
