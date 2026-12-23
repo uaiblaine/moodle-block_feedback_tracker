@@ -252,4 +252,29 @@ final class js_php_lockstep_test extends \advanced_testcase {
         $shipped = array_merge(bootstrap::i18n_bundle(), bootstrap::dashboard_i18n());
         $this->assertSame([], array_values(array_diff($keys, array_keys($shipped))));
     }
+
+    /**
+     * The one builder of grade links names an anonymous student by the field
+     * and the parameter the server side uses: the row's `blindid`, which
+     * pages/open_grader.php and core's grader both read under that name. A
+     * link that fell back to the row's user id (0 there) would be dead.
+     *
+     * @return void
+     */
+    public function test_the_grade_link_carries_the_participant_number(): void {
+        $js = $this->amd_source('lib/grader.js');
+        $this->assertMatchesRegularExpression('/const blindid = Number\(row && row\.blindid\)/', $js);
+        $this->assertMatchesRegularExpression(
+            "/blindid > 0\s*\?\s*'&blindid=' \+ encodeURIComponent\(String\(blindid\)\)\s*:\s*'&userid='/",
+            $js
+        );
+        $this->assertStringContainsString('(blindid <= 0 && userid <= 0)', $js);
+
+        $page = (string) file_get_contents(__DIR__ . '/../../pages/open_grader.php');
+        $this->assertStringContainsString("optional_param('blindid', 0, PARAM_INT)", $page);
+        $row = \block_feedback_tracker\external\get_pending_submissions::row_structure();
+        $this->assertArrayHasKey('blindid', $row->keys);
+        $list = \block_feedback_tracker\external\get_grader_priority_list::execute_returns();
+        $this->assertArrayHasKey('blindid', $list->keys['submissions']->content->keys);
+    }
 }

@@ -27,15 +27,21 @@ declare(strict_types=1);
 namespace block_feedback_tracker\task;
 
 use block_feedback_tracker\local\audit\recompute_log;
+use block_feedback_tracker\local\sla\expired_rollups;
 use block_feedback_tracker\local\sla\pending_recomputer;
 use block_feedback_tracker\local\sla\process_memos;
 
 /**
- * Hourly pass to move pending submissions between SLA buckets as their
- * effective waiting time accrues. Without it, a pending submission banded
- * excellent (under 24 h by default) would still read excellent at hour 25.
+ * Hourly pass over the figures that change by time alone.
  *
- * Targets pending rows whose `effectivecalver` is older than the current
+ * First it queues the rollups not recomputed for a day that still carry
+ * figures of the statistics window, so a class with nothing pending loses
+ * them as its graded work leaves the window; see {@see expired_rollups}.
+ *
+ * Then it moves pending submissions between SLA buckets as their effective
+ * waiting time accrues. Without it, a pending submission banded excellent
+ * (under 24 h by default) would still read excellent at hour 25. It targets
+ * pending rows whose `effectivecalver` is older than the current
  * calendar version, or whose `effectiveasof` is missing or more than an hour
  * old; see {@see pending_recomputer::recompute_stale()}.
  */
@@ -55,7 +61,7 @@ class recompute_pending extends \core\task\scheduled_task {
     }
 
     /**
-     * Re-compute one batch of stale pending rows.
+     * Queue one batch of expired rollups and re-compute one of stale pending rows.
      *
      * @return void
      */
@@ -65,15 +71,21 @@ class recompute_pending extends \core\task\scheduled_task {
         $timecap = (int) (get_config('block_feedback_tracker', 'drain_time_cap_seconds') ?: self::DEFAULT_TIME_CAP);
         $batchsize = (int) (get_config('block_feedback_tracker', 'pending_batch_size') ?: self::DEFAULT_BATCH_SIZE);
 
-        $result = pending_recomputer::recompute_stale($batchsize, $timecap);
+        /* First, because it only queues: after a pending pass that used up the
+         * time cap it would never run. */
+        $drain = (int) (get_config('block_feedback_tracker', 'recompute_batch_size') ?: drain_queue::DEFAULT_BATCH_SIZE);
+        $expired = expired_rollups::enqueue($drain * expired_rollups::DRAINS_FILLED, $started + $timecap);
 
-        if ($result['count'] > 0) {
+        $result = pending_recomputer::recompute_stale($batchsize, max(1, $timecap - (time() - $started)));
+
+        if ($result['count'] > 0 || $expired > 0) {
             recompute_log::record(
                 recompute_log::REASON_DAILY_PENDING,
                 $result['count'],
                 null,
                 [
                     'tuples_enqueued' => $result['tuples'],
+                    'expired_enqueued' => $expired,
                     'took_ms' => (time() - $started) * 1000,
                 ],
                 $started,

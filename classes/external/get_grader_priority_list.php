@@ -33,6 +33,7 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use block_feedback_tracker\local\calendar\day_counter;
+use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\grading\grader_filters;
 
 /**
@@ -209,7 +210,9 @@ class get_grader_priority_list extends external_api {
          * escaped: PARAM_TEXT and the text nodes the dashboard renders them
          * into escape for themselves. One query each for activity and group
          * names, over at most $limit rows. */
-        $activitynames = self::activity_names(array_map(static fn($r) => (int) $r->cmid, $rows));
+        $cmids = array_map(static fn($r) => (int) $r->cmid, $rows);
+        $activitynames = self::activity_names($cmids);
+        $identities = anonymity::identities($rows, anonymity::hidden_among($cmids, $userid));
         $groupids = array_unique(array_filter(array_map(static fn($r) => (int) $r->groupid, $rows)));
         $groupnames = [];
         if (!empty($groupids)) {
@@ -228,11 +231,9 @@ class get_grader_priority_list extends external_api {
             // Pending-only list (timegraded IS NULL): elapsed days run up to now.
             $days = day_counter::between((int) $r->timesubmitted, time());
             $coursename = plaintext::format((string) $r->coursename, \context_course::instance((int) $r->courseid));
-            $submissions[] = [
+            $submissions[] = $identities[(int) $r->id] + [
                 'submissionid'   => (int) $r->id,
                 'cmid'           => (int) $r->cmid,
-                'userid'         => (int) $r->userid,
-                'studentname'    => fullname($r),
                 'courseid'       => (int) $r->courseid,
                 'coursename'     => $coursename,
                 'groupid'        => (int) $r->groupid,
@@ -318,8 +319,9 @@ class get_grader_priority_list extends external_api {
             'submissions' => new external_multiple_structure(new external_single_structure([
                 'submissionid'   => new external_value(PARAM_INT, ''),
                 'cmid'           => new external_value(PARAM_INT, ''),
-                'userid'         => new external_value(PARAM_INT, ''),
-                'studentname'    => new external_value(PARAM_TEXT, ''),
+                'userid'         => new external_value(PARAM_INT, get_pending_submissions::USERID_DESC),
+                'blindid'        => new external_value(PARAM_INT, get_pending_submissions::BLINDID_DESC),
+                'studentname'    => new external_value(PARAM_TEXT, get_pending_submissions::STUDENTNAME_DESC),
                 'courseid'       => new external_value(PARAM_INT, ''),
                 'coursename'     => new external_value(PARAM_TEXT, ''),
                 'groupid'        => new external_value(PARAM_INT, ''),
