@@ -86,13 +86,6 @@ class reconcile_ledger extends \core\task\scheduled_task {
     private const LAST_SWEEP_KEY = 'reconcile_last_sweep';
 
     /**
-     * Courses the departed-participant sweep visits per tick. A constant rather
-     * than a setting: the tick's real bound is the time cap, and this only stops
-     * one sweep spending the whole of it before the deadline is next tested.
-     */
-    private const COURSES_PER_TICK = 25;
-
-    /**
      * Ceiling on the window size, whatever the setting says. A window becomes
      * an `id IN (...)` list of that many placeholders in the probe, and
      * PostgreSQL refuses a statement carrying more than 65 535 of them.
@@ -174,7 +167,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
         }
         $batch = min($batch, self::MAX_BATCH);
         /* A cap of its own rather than drain_time_cap_seconds: the drain only
-         * queues a few hundred rows, while this runs eight diffs against the
+         * queues a few hundred rows, while this runs nine diffs against the
          * assignment tables. The upgrade step that introduced the setting
          * seeded it from drain_time_cap_seconds. */
         $timecap = (int) (get_config('block_feedback_tracker', 'reconcile_time_cap_seconds')
@@ -190,6 +183,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
             'orphan' => 'sweep_orphans',
             'participant' => 'sweep_departed_participants',
             'allocation' => 'sweep_unstamped_allocations',
+            'teamdrift' => 'sweep_team_drift',
         ];
         /* Resume after the last sweep that ran, so the tail of the registry is
          * reached on a site whose ticks run out of budget. The marker is the
@@ -835,6 +829,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * the final grade value changes. Both leave a response in {grade_grades}
      * that no signal announces.
      *
+     * What counts as a response is what {@see gradebook_response} counts:
+     * written feedback without a grade does, and grade type "None" never does.
      * A hidden grade has not reached the student, so visibility is part of the
      * predicate. Core's `hidden` is 1 for hidden, and a larger value is a
      * hidden-until instant that stops hiding once it passes.
@@ -849,7 +845,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * @return int Rows dispatched for repair.
      */
     private function sweep_gradebook_closures(array $processable, int $batch, string $key): int {
-        global $DB;
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/grade/constants.php');
         [$csql, $cparams] = $DB->get_in_or_equal($processable, SQL_PARAMS_NAMED, 'c');
         $now = time();
         $acted = $this->walk(
@@ -882,13 +879,15 @@ class reconcile_ledger extends \core\task\scheduled_task {
                    JOIN {grade_grades} gg ON gg.itemid = gi.id AND gg.userid = l.userid
                   WHERE l.id " . self::WINDOW_TOKEN . "
                     AND gg.overridden > l.timesubmitted
-                    AND gg.finalgrade IS NOT NULL
+                    AND gi.gradetype <> :typenone
+                    AND (gg.finalgrade IS NOT NULL OR TRIM(gg.feedback) <> '')
                     AND (gg.hidden = 0 OR (gg.hidden > 1 AND gg.hidden <= :nowgrade))
                     AND (gi.hidden = 0 OR (gi.hidden > 1 AND gi.hidden <= :nowitem))
                ORDER BY l.id ASC",
                 [
                     'itemtype' => 'mod',
                     'itemmodule' => 'assign',
+                    'typenone' => GRADE_TYPE_NONE,
                     'nowgrade' => $now,
                     'nowitem' => $now,
                 ]
@@ -896,6 +895,101 @@ class reconcile_ledger extends \core\task\scheduled_task {
         );
         $this->flush_repairs($key);
         return $acted;
+    }
+
+    /**
+     * Open team rows whose user is no longer in that team.
+     *
+     * The membership events move them as they happen; this finds a group moved
+     * in or out of the activity's grouping, or turned non-participating, which
+     * raises no membership event. The user's team is worked out as
+     * {@see submission_ledger} does, from two reads per window.
+     *
+     * @param array $processable Course ids in scope.
+     * @param int $batch Window size.
+     * @param string $key Cursor key.
+     * @return int Rows whose user was queued.
+     */
+    private function sweep_team_drift(array $processable, int $batch, string $key): int {
+        global $DB;
+        [$csql, $cparams] = $DB->get_in_or_equal($processable, SQL_PARAMS_NAMED, 'c');
+        $users = [];
+        $acted = $this->walk(
+            $key,
+            $batch,
+            $this->ledger_window(
+                "AND l.iscurrent = 1 AND l.islatest = 1 AND l.timegraded IS NULL
+                 AND l.timedismissed IS NULL AND l.courseid $csql",
+                $cparams,
+                $batch
+            ),
+            function (array $window) use (&$users): int {
+                $drifted = self::drifted_team_rows(array_keys($window));
+                foreach ($drifted as $row) {
+                    $users[(int) $row->courseid][(int) $row->userid] = (int) $row->userid;
+                }
+                return count($drifted);
+            }
+        );
+        foreach ($users as $courseid => $userids) {
+            foreach (array_chunk($userids, self::REPAIR_CHUNK) as $chunk) {
+                reattribute_users::queue_users($courseid, $chunk);
+            }
+        }
+        return $acted;
+    }
+
+    /**
+     * The rows of one window whose stored team is not their user's team now.
+     *
+     * @param int[] $ids Ledger row ids.
+     * @return array Rows with id, courseid and userid.
+     */
+    private static function drifted_team_rows(array $ids): array {
+        global $DB;
+        [$insql, $params] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'w');
+        $rows = $DB->get_records_sql(
+            "SELECT l.id, l.courseid, l.userid, l.teamgroupid, a.teamsubmissiongroupingid AS groupingid,
+                    a.preventsubmissionnotingroup AS grouponly
+               FROM {block_feedback_tracker_sub} l
+               JOIN {course_modules} cm ON cm.id = l.cmid
+               JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+               JOIN {assign} a ON a.id = cm.instance AND a.teamsubmission = 1
+              WHERE l.id $insql",
+            $params + ['modname' => 'assign']
+        );
+        if (!$rows) {
+            return [];
+        }
+
+        [$usql, $uparams] = $DB->get_in_or_equal(array_unique(array_column($rows, 'userid')), SQL_PARAMS_NAMED, 'u');
+        [$gsql, $gparams] = $DB->get_in_or_equal(array_unique(array_column($rows, 'groupingid')), SQL_PARAMS_NAMED, 'g');
+        $rs = $DB->get_recordset_sql(
+            "SELECT gm.userid, g.courseid, g.id AS groupid, gg.groupingid
+               FROM {groups_members} gm
+               JOIN {groups} g ON g.id = gm.groupid AND g.participation = 1
+          LEFT JOIN {groupings_groups} gg ON gg.groupid = g.id AND gg.groupingid $gsql
+              WHERE gm.userid $usql",
+            $uparams + $gparams
+        );
+        $groups = [];
+        foreach ($rs as $r) {
+            $who = (int) $r->courseid . ':' . (int) $r->userid;
+            // Grouping 0 stands for an activity that uses every group of the course.
+            $groups[$who . ':0'][(int) $r->groupid] = true;
+            if ($r->groupingid !== null) {
+                $groups[$who . ':' . (int) $r->groupingid][(int) $r->groupid] = true;
+            }
+        }
+        $rs->close();
+
+        return array_filter($rows, static function (\stdClass $row) use ($groups): bool {
+            $mine = $groups[(int) $row->courseid . ':' . (int) $row->userid . ':' . (int) $row->groupingid] ?? [];
+            if (count($mine) === 1) {
+                return (int) $row->teamgroupid !== array_key_first($mine);
+            }
+            return !empty($row->grouponly) || (int) $row->teamgroupid !== 0;
+        });
     }
 
     /**
@@ -934,7 +1028,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
              * it, whose departed students would keep counting in their pending
              * totals. A course that fills its batch sheds the rest on the next
              * pass. */
-            if ($visited >= self::COURSES_PER_TICK || time() > $this->sweepdeadline) {
+            if (time() > $this->sweepdeadline) {
                 break;
             }
             $visited++;

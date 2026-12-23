@@ -56,11 +56,14 @@ use block_feedback_tracker\local\sla\retention;
  * shrink to the window, as the setting's description states.
  */
 class prune_ledger extends \core\task\scheduled_task {
-    /** Default rows deleted per table per run. */
+    /** Default rows deleted per statement. */
     public const DEFAULT_BATCH = 5000;
 
     /** Default soft time cap for the whole tick, in seconds. */
     public const DEFAULT_TIME_CAP = 50;
+
+    /** Ceiling on the batch: every row of it is one bound parameter of the delete. */
+    private const MAX_BATCH = 10000;
 
     /**
      * Task display name.
@@ -72,7 +75,8 @@ class prune_ledger extends \core\task\scheduled_task {
     }
 
     /**
-     * Delete one bounded batch of expired history.
+     * Delete expired history, one bounded batch after another, until none is
+     * left or the time cap is reached.
      *
      * @return void
      */
@@ -87,9 +91,7 @@ class prune_ledger extends \core\task\scheduled_task {
         }
 
         $batch = (int) (get_config('block_feedback_tracker', 'retention_batch_size') ?: self::DEFAULT_BATCH);
-        if ($batch < 1) {
-            $batch = self::DEFAULT_BATCH;
-        }
+        $batch = $batch < 1 ? self::DEFAULT_BATCH : min($batch, self::MAX_BATCH);
         $timecap = (int) (get_config('block_feedback_tracker', 'drain_time_cap_seconds') ?: self::DEFAULT_TIME_CAP);
         $deadline = time() + $timecap;
 
@@ -98,10 +100,8 @@ class prune_ledger extends \core\task\scheduled_task {
             userdate($cutoff, get_string('strftimedatetimeshort', 'langconfig'))
         ));
 
-        $subs = $this->prune_closed_submissions($cutoff, $batch);
-        if ($subs < $batch) {
-            $subs += $this->prune_dismissed_submissions($cutoff, $batch - $subs);
-        }
+        $subs = self::in_batches(fn(): int => $this->prune_submissions('timegraded', $cutoff, $batch), $batch, $deadline);
+        $subs += self::in_batches(fn(): int => $this->prune_submissions('timedismissed', $cutoff, $batch), $batch, $deadline);
         mtrace(sprintf('prune_ledger: %d closed submission row(s) deleted.', $subs));
 
         if (time() > $deadline) {
@@ -109,8 +109,16 @@ class prune_ledger extends \core\task\scheduled_task {
             return;
         }
 
-        $trend = $this->prune_daily_table('block_feedback_tracker_trend', $cutoff, $batch);
-        $site = $this->prune_daily_table('block_feedback_tracker_site', $cutoff, $batch);
+        $trend = self::in_batches(
+            fn(): int => $this->prune_daily_table('block_feedback_tracker_trend', $cutoff, $batch),
+            $batch,
+            $deadline
+        );
+        $site = self::in_batches(
+            fn(): int => $this->prune_daily_table('block_feedback_tracker_site', $cutoff, $batch),
+            $batch,
+            $deadline
+        );
         mtrace(sprintf(
             'prune_ledger: %d trend row(s) and %d site row(s) deleted.',
             $trend,
@@ -119,26 +127,48 @@ class prune_ledger extends \core\task\scheduled_task {
     }
 
     /**
-     * Delete closed ledger rows recorded before the cutoff.
+     * Run one deletion again and again until a batch comes back short or the
+     * deadline passes, so a backlog clears in as few runs as time allows.
      *
-     * Keyed on `timegraded`, which is what every read predicate in the plugin
-     * treats as "this measurement is finished" and is always populated on a
-     * closed row. Pending rows are excluded by that same test, so no age
-     * threshold can reach them.
-     *
-     * @param int $cutoff Epoch seconds.
-     * @param int $batch Row ceiling for this run.
+     * @param callable $delete Deletes one batch and returns how many rows it deleted.
+     * @param int $batch Rows a full batch deletes.
+     * @param int $deadline Epoch seconds.
      * @return int Rows deleted.
      */
-    private function prune_closed_submissions(int $cutoff, int $batch): int {
+    private static function in_batches(callable $delete, int $batch, int $deadline): int {
+        $total = 0;
+        do {
+            $deleted = $delete();
+            $total += $deleted;
+        } while ($deleted >= $batch && time() <= $deadline);
+        return $total;
+    }
+
+    /**
+     * Delete one batch of finished ledger rows whose finishing date predates
+     * the cutoff.
+     *
+     * `timegraded` is what every read predicate in the plugin treats as "this
+     * measurement is finished". A dismissed row never gets it, so it is aged by
+     * its dismissal, or its personal data would outlive the window; its hand-in
+     * predates the dismissal, so the reconciler's retention floor keeps the
+     * missing-row sweep from recreating it. A pending row carries neither date,
+     * so no age threshold can reach it.
+     *
+     * @param string $field timegraded or timedismissed.
+     * @param int $cutoff Epoch seconds.
+     * @param int $batch Row ceiling.
+     * @return int Rows deleted.
+     */
+    private function prune_submissions(string $field, int $cutoff, int $batch): int {
         global $DB;
 
         $ids = $DB->get_fieldset_sql(
             "SELECT id
                FROM {block_feedback_tracker_sub}
-              WHERE timegraded IS NOT NULL
-                AND timegraded < :cutoff
-           ORDER BY timegraded ASC",
+              WHERE {$field} IS NOT NULL
+                AND {$field} < :cutoff
+           ORDER BY {$field} ASC",
             ['cutoff' => $cutoff],
             0,
             $batch
@@ -152,40 +182,7 @@ class prune_ledger extends \core\task\scheduled_task {
     }
 
     /**
-     * Delete dismissed ledger rows whose dismissal predates the cutoff.
-     *
-     * A dismissed row never gets `timegraded`, so the closed-row query never
-     * reaches it; without this its personal data would outlive the window.
-     * Its hand-in predates the dismissal, so the reconciler's retention floor
-     * keeps the missing-row sweep from recreating it.
-     *
-     * @param int $cutoff Epoch seconds.
-     * @param int $batch Row ceiling left for this run.
-     * @return int Rows deleted.
-     */
-    private function prune_dismissed_submissions(int $cutoff, int $batch): int {
-        global $DB;
-
-        $ids = $DB->get_fieldset_sql(
-            "SELECT id
-               FROM {block_feedback_tracker_sub}
-              WHERE timedismissed IS NOT NULL
-                AND timedismissed < :cutoff
-           ORDER BY timedismissed ASC",
-            ['cutoff' => $cutoff],
-            0,
-            $batch
-        );
-        if (empty($ids)) {
-            return 0;
-        }
-        [$isql, $iparams] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'p');
-        $DB->delete_records_select('block_feedback_tracker_sub', "id $isql", $iparams);
-        return count($ids);
-    }
-
-    /**
-     * Delete daily aggregate rows older than the cutoff.
+     * Delete one batch of daily aggregate rows older than the cutoff.
      *
      * These rows carry no per-user data. The sparklines read the last 14 days
      * and the academic-days strip 30, but get_school_comparison accepts up to
@@ -194,7 +191,7 @@ class prune_ledger extends \core\task\scheduled_task {
      *
      * @param string $table Either the trend or the site-stats table.
      * @param int $cutoff Epoch seconds.
-     * @param int $batch Row ceiling for this run.
+     * @param int $batch Row ceiling.
      * @return int Rows deleted.
      */
     private function prune_daily_table(string $table, int $cutoff, int $batch): int {

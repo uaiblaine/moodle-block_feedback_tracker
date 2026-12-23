@@ -354,4 +354,29 @@ final class get_insights_test extends \advanced_testcase {
 
         $this->assertSame($first, $second);
     }
+
+    /**
+     * An insight never names a course the viewer has just lost.
+     *
+     * @return void
+     */
+    public function test_a_lost_course_leaves_the_insights_at_once(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $kept = $this->getDataGenerator()->create_course();
+        $lost = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($kept, 'editingteacher');
+        $this->getDataGenerator()->enrol_user($teacher->id, $lost->id, 'editingteacher');
+        $this->generator()->create_rollup_row(['courseid' => (int) $kept->id, 'responsiveness_score' => 60.0]);
+        $this->generator()->create_rollup_row(['courseid' => (int) $lost->id, 'responsiveness_score' => 90.0]);
+        $this->setUser($teacher);
+        $this->assertSame((int) $lost->id, $this->call()['bright_spot']['courseid']);
+
+        $instance = $DB->get_record('enrol', ['courseid' => $lost->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->unenrol_user($instance, (int) $teacher->id);
+        \block_feedback_tracker\local\sla\process_memos::reset();
+
+        $this->assertSame((int) $kept->id, $this->call()['bright_spot']['courseid']);
+    }
 }

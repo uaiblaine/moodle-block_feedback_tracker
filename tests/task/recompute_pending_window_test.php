@@ -258,4 +258,41 @@ final class recompute_pending_window_test extends \advanced_testcase {
             $DB->get_field('block_feedback_tracker_queue', 'reason', ['courseid' => 1003])
         );
     }
+
+    /**
+     * One run brings every stale waiting time up to date, however small the
+     * batch, and a hand-in without a date does not keep it going.
+     *
+     * @return void
+     */
+    public function test_one_run_works_through_more_than_a_batch(): void {
+        global $DB;
+        set_config('pending_batch_size', '2', 'block_feedback_tracker');
+        $old = time() - DAYSECS;
+        foreach (range(1, 5) as $courseid) {
+            $this->generator()->create_ledger_row(['courseid' => 9100 + $courseid, 'effectiveasof' => $old]);
+        }
+        foreach (range(1, 2) as $i) {
+            $undated = $this->generator()->create_ledger_row([
+                'courseid' => 9200,
+                'timesubmitted' => 0,
+                'effectiveasof' => $old - 60,
+            ]);
+        }
+
+        ob_start();
+        (new recompute_pending())->execute();
+        ob_end_clean();
+
+        $this->assertSame(
+            [$undated - 1, $undated],
+            array_map('intval', $DB->get_fieldset_select(
+                'block_feedback_tracker_sub',
+                'id',
+                'effectiveasof <= :old ORDER BY id',
+                ['old' => $old]
+            ))
+        );
+        $this->assertSame(5, dirty_queue::size());
+    }
 }
