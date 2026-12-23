@@ -27,6 +27,7 @@ declare(strict_types=1);
 namespace block_feedback_tracker\task;
 
 use block_feedback_tracker\local\sla\course_access;
+use block_feedback_tracker\local\sla\dirty_queue;
 use block_feedback_tracker\local\sla\participation;
 use block_feedback_tracker\local\sla\process_memos;
 use block_feedback_tracker\local\sla\submission_ledger;
@@ -70,6 +71,16 @@ class backfill_one_submission extends \core\task\adhoc_task {
      */
     public function execute(): void {
         process_memos::reset();
+        // A walk over other people's work: what it queues waits behind what somebody has just done.
+        dirty_queue::in_bulk(fn() => $this->run());
+    }
+
+    /**
+     * The task's own work.
+     *
+     * @return void
+     */
+    private function run(): void {
         $data = (array) $this->get_custom_data();
         $rows = isset($data['rows']) && is_array($data['rows']) ? $data['rows'] : [];
         foreach ($rows as $row) {

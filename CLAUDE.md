@@ -684,6 +684,15 @@ background walk up to 100,000 rows. Judge a handler by those counts, not by
 how many loops or queries its source contains: a loop over one person's
 attempts or over a course's groups is within the contract.
 
+## The dirty queue's order (`local/sla/dirty_queue.php`)
+
+The drain gives up to half of each batch to the newest of `NEW_WORK` (`submission`,
+`grade`), and the rest to the oldest rows of the whole queue, in turns, so a run cut short
+serves both. So the reason is part of the contract: **a walk over many tuples never queues with
+those two.** It names another reason, or runs inside `dirty_queue::in_bulk()` when it writes
+through the methods a person's action uses (the backfill, the reconciler's repairs, the
+re-attribution of a deleted group).
+
 ## What a calendar change recalculates (`local/sla/graded_recomputer.php`)
 
 Every new `calver` makes the hourly task measure the pending rows again. The
@@ -805,6 +814,19 @@ history of overrides and extensions.
   that rewrites these columns: one that reached closed cycles would erase the
   record, and one over open cycles only would run a group-sized write in a
   teacher's request for columns nothing reads.
+- **Whose work a mark is for is decided in one place, `local\sla\team_cycles`.** Core keeps
+  one mark, one release and one gradebook grade per student, whatever team the work was handed
+  in with, so an answered row stays its team's and the writer, `follow_team()` and the
+  reconciler's selectors all ask `team_cycles`. A new selector over team rows asks it too, or
+  it dispatches a repair the writer refuses on every pass.
+- **`assign_grades.timemodified` does not say when a mark was given.** Core restamps it on a
+  release, a marker allocation and a workflow change. Where that matters (a mark given to a
+  member's new team) the grade history decides, by value and grader; with no history, the
+  recorded answer stands and nothing opens.
+- **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
+  one, on single-marker activities as decision D1 does on multi-marking ones: `allocmarkerid`
+  follows core's allocation only while the row is open. The writer reads the marker again when
+  a withdrawn mark opens the row.
 - **Group changes move rows, not dates.** `group_member_added` /
   `group_member_removed` run `submission_ledger::reattribute_user()` for the
   one user; `group_deleted` queues one `reattribute_users` task for the

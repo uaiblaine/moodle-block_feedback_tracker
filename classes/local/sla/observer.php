@@ -43,33 +43,6 @@ use block_feedback_tracker\task\rederive_activity;
  */
 class observer {
     /**
-     * Resolve the attempt number core currently considers latest for a user.
-     *
-     * The workflow and allocation events are user-scoped — {assign_user_flags}
-     * has no attemptnumber column — so the target attempt has to be derived.
-     * `latest` is core's own authority and is what the ledger mirrors.
-     *
-     * @param int $cmid
-     * @param int $userid
-     * @return int|null Null when the user has no submission row.
-     */
-    private static function latest_attempt_number(int $cmid, int $userid): ?int {
-        global $DB;
-        $row = $DB->get_record_sql(
-            "SELECT s.attemptnumber
-               FROM {assign_submission} s
-               JOIN {assign} a ON a.id = s.assignment
-               JOIN {course_modules} cm ON cm.instance = a.id AND cm.course = a.course
-               JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-              WHERE cm.id = :cmid AND s.userid = :userid
-           ORDER BY s.latest DESC, s.attemptnumber DESC",
-            ['modname' => 'assign', 'cmid' => $cmid, 'userid' => $userid],
-            IGNORE_MULTIPLE
-        );
-        return $row ? (int) $row->attemptnumber : null;
-    }
-
-    /**
      * Submission state change (created, status updated, assessable submitted).
      *
      * @param \core\event\base $event
@@ -216,7 +189,8 @@ class observer {
         $released = (string) ($other['newstate'] ?? '') === grading_state::WORKFLOW_RELEASED;
         $when = (int) ($event->timecreated ?: time());
 
-        $attempt = self::latest_attempt_number($cmid, $userid);
+        // The event names no attempt: {assign_user_flags} is per student.
+        $attempt = submission_ledger::latest_attempt_number($cmid, $userid);
         if ($attempt === null) {
             return;
         }
@@ -497,7 +471,7 @@ class observer {
             return;
         }
 
-        $attempt = self::latest_attempt_number($cmid, $userid);
+        $attempt = submission_ledger::latest_attempt_number($cmid, $userid);
         if ($attempt === null) {
             // No submission: a gradebook grade with nothing to measure against.
             return;
