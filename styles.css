@@ -1020,9 +1020,12 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 
 /* ------------------------------------------------------------------------
  * Narrow viewports: report tables reflow into cards.
+ *
+ * Up to tablet width, because the report's eight columns do not fit there. A
+ * scrolling wrapper would clip the popovers its rows open.
  * ------------------------------------------------------------------------ */
 
-@media (max-width: 640px) {
+@media (max-width: 880px) {
     /* Report tables (pending / graded / drafts) reflow into stacked cards,
      * mirroring the dashboard courses table. The native <table> keeps its
      * semantics: the column headers stay in the accessibility tree (clipped,

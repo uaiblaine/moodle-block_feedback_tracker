@@ -99,6 +99,7 @@ final class open_grader_test extends \advanced_testcase {
      */
     protected function tearDown(): void {
         $_GET = [];
+        $_POST = [];
         parent::tearDown();
     }
 
@@ -132,15 +133,18 @@ final class open_grader_test extends \advanced_testcase {
     }
 
     /**
-     * Run the page as the current user.
+     * Run the page as the current user, as a gated grade link does: the
+     * activity and the student in the address, the session key in the body.
      *
      * @param array $params Its parameters, besides the activity's id and the session key.
+     * @param array|null $post The body, or null for the session key alone.
      * @return string The error code it ends with.
      */
-    private function run_page(array $params): string {
+    private function run_page(array $params, ?array $post = null): string {
         global $CFG, $DB, $OUTPUT, $PAGE, $SITE, $USER, $SESSION, $COURSE;
         $PAGE = new \moodle_page();
-        $_GET = $params + ['id' => (int) $this->assign->get_course_module()->id, 'sesskey' => sesskey()];
+        $_GET = $params + ['id' => (int) $this->assign->get_course_module()->id];
+        $_POST = $post ?? ['sesskey' => sesskey()];
         ob_start();
         try {
             require($CFG->dirroot . '/blocks/feedback_tracker/pages/open_grader.php');
@@ -207,6 +211,33 @@ final class open_grader_test extends \advanced_testcase {
 
         $this->assertSame(self::REDIRECTED, $this->run_page(['blindid' => $this->number]));
         $this->assertNull(get_user_preferences('assign_filter'), 'Control: the hiding filter is cleared.');
+    }
+
+    /**
+     * The viewer's filters are cleared by a post that carries the session key
+     * and by nothing else. Every other request still opens the grader, so a
+     * link opened from the browser's own menu, or kept after its session
+     * ended, leads somewhere.
+     *
+     * @return void
+     */
+    public function test_only_a_post_with_the_key_clears_the_filters(): void {
+        set_user_preference('assign_filter', ASSIGN_FILTER_NOT_SUBMITTED);
+        $student = ['blindid' => $this->number];
+
+        $harmless = [
+            'an address without a key' => [$student, []],
+            'an address with the key' => [$student + ['sesskey' => sesskey()], []],
+            'a post without a key' => [$student, ['other' => 1]],
+            'a post with a wrong key' => [$student, ['sesskey' => 'wrong' . sesskey()]],
+        ];
+        foreach ($harmless as $case => [$params, $post]) {
+            $this->assertSame(self::REDIRECTED, $this->run_page($params, $post), $case);
+            $this->assertSame(ASSIGN_FILTER_NOT_SUBMITTED, get_user_preferences('assign_filter'), $case);
+        }
+
+        $this->assertSame(self::REDIRECTED, $this->run_page($student));
+        $this->assertNull(get_user_preferences('assign_filter'), 'Control: a post with the key clears it.');
     }
 
     /**
