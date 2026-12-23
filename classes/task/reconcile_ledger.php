@@ -106,6 +106,9 @@ class reconcile_ledger extends \core\task\scheduled_task {
      */
     private int $sweepdeadline = 0;
 
+    /** @var int|null Last driving id an act finished with when its time ran out inside a window, or null. */
+    private ?int $stoppedat = null;
+
     /**
      * @var array<string, bool> Whether each sweep spent its driving set this
      *                          tick, keyed by sweep key. Reported in the audit
@@ -354,6 +357,12 @@ class reconcile_ledger extends \core\task\scheduled_task {
             $examined += count($rows);
             $cursor = (int) array_key_last($rows);
             $acted += $act($rows);
+            if ($this->stoppedat !== null) {
+                // The act ran out of time inside the window: the next tick takes it up from there.
+                $cursor = $this->stoppedat;
+                $this->stoppedat = null;
+                break;
+            }
             if (count($rows) < $batch) {
                 $exhausted = true;
                 break;
@@ -397,18 +406,51 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * @param string $template Probe SQL with {@see self::WINDOW_TOKEN} where the `id IN (...)` predicate goes.
      * @param array $params Probe parameters (never prefixed `w`, which the window uses).
      * @param callable|null $keep Takes one row, returns whether it is repaired; for what SQL cannot tell alike everywhere.
+     * @param callable|null $filter Takes the probed rows, returns such a callable; for one that reads for all of them first.
      * @return callable Takes one window (array), returns the rows queued for repair (int).
      */
-    private function repair_probe(string $template, array $params, ?callable $keep = null): callable {
+    private function repair_probe(
+        string $template,
+        array $params,
+        ?callable $keep = null,
+        ?callable $filter = null
+    ): callable {
         global $DB;
-        return function (array $window) use ($DB, $template, $params, $keep): int {
+        return function (array $window) use ($DB, $template, $params, $keep, $filter): int {
             [$wsql, $wparams] = $DB->get_in_or_equal(array_keys($window), SQL_PARAMS_NAMED, 'w');
             $rows = $DB->get_records_sql(str_replace(self::WINDOW_TOKEN, $wsql, $template), $wparams + $params);
-            $rows = $keep === null ? $rows : array_filter($rows, $keep);
             $rows = self::without_left_teams($rows);
+            $keep = $filter === null ? $keep : $filter($rows);
+            $rows = $keep === null ? $rows : $this->keep_in_time($rows, $keep);
             $this->buffer_repairs($rows);
             return count($rows);
         };
+    }
+
+    /**
+     * Filter a window's probed rows, stopping when the sweep's share of the tick is spent.
+     *
+     * A filter that asks the writer costs a few statements a row, so a window
+     * of candidates can outlast the share, which {@see self::walk()} tests
+     * between windows only. At least one row is asked each time, and the rows
+     * left are asked by the next tick.
+     *
+     * @param array $rows Probe rows keyed by their driving id, in its order.
+     * @param callable $keep Takes one row, returns bool.
+     * @return array
+     */
+    private function keep_in_time(array $rows, callable $keep): array {
+        $kept = [];
+        foreach ($rows as $id => $row) {
+            if ($this->sweepdeadline > 0 && $id !== array_key_first($rows) && time() > $this->sweepdeadline) {
+                $this->stoppedat = (int) $id - 1;
+                break;
+            }
+            if ($keep($row)) {
+                $kept[$id] = $row;
+            }
+        }
+        return $kept;
     }
 
     /**
@@ -615,7 +657,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * one row per member while the source stores one row per group.
      *
      * A team is asked for only while the writer has a row to write for one of
-     * its members ({@see submission_ledger::team_awaits_rows()}), or a team
+     * its members ({@see submission_ledger::teams_awaiting_rows()}), or a team
      * that cannot change would be repaired on every pass. The probe leaves out
      * first, in SQL, the teams that can be told by timestamps alone
      * ({@see self::team_awaits_rows_sql()}).
@@ -634,7 +676,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
             // Driven from the kept rows' primary keys, as in sweep_missing_rows().
             $this->tracked_submissions($processable, true, $this->repair_probe(
                 "SELECT s.id AS subid, cm.id AS cmid, cm.course AS courseid,
-                        s.userid, s.groupid, s.attemptnumber
+                        s.userid, s.groupid, s.attemptnumber, s.timemodified
                    FROM {assign_submission} s
                    JOIN {course_modules} cm ON cm.instance = s.assignment AND cm.module = :assignmodule
               LEFT JOIN {block_feedback_tracker_sub} l
@@ -646,11 +688,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
                     AND $awaitsql
                ORDER BY s.id ASC",
                 $awaitparams + ['assignmodule' => $this->assign_module_id()],
-                static fn(\stdClass $row): bool => submission_ledger::team_awaits_rows(
-                    (int) $row->cmid,
-                    (int) $row->groupid,
-                    (int) $row->attemptnumber
-                )
+                null,
+                submission_ledger::teams_awaiting_rows(...)
             ))
         );
         $this->flush_repairs($key);
@@ -743,7 +782,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
                                OR (a.grade <> 0 AND (g.grade IS NULL OR g.grade < 0))))
                     )
                ORDER BY l.id ASC",
-                ['modname' => 'assign']
+                ['modname' => 'assign'],
+                static fn(\stdClass $row): bool => self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
@@ -786,7 +826,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
             $this->ledger_window("AND l.iscurrent = 1 AND l.courseid $csql", $cparams, $batch),
             $this->repair_probe(
                 "SELECT l.id AS subid, l.cmid, l.courseid, l.userid, l.groupid,
-                        l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam
+                        l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam,
+                        l.islatest, COALESCE(si.latest, st.latest) AS livelatest
                    FROM {block_feedback_tracker_sub} l
                    JOIN {course_modules} cm ON cm.id = l.cmid
                    JOIN {modules} m ON m.id = cm.module AND m.name = :modname
@@ -807,7 +848,10 @@ class reconcile_ledger extends \core\task\scheduled_task {
                     AND (l.islatest <> COALESCE(si.latest, st.latest)
                          OR l.submissionstatus <> COALESCE(si.status, st.status, :statusnew))
                ORDER BY l.id ASC",
-                ['modname' => 'assign', 'statusnew' => submission_status::NEW]
+                ['modname' => 'assign', 'statusnew' => submission_status::NEW],
+                // The writer keeps the latest flag in step on the rows it leaves, not their status.
+                static fn(\stdClass $row): bool => (int) $row->islatest !== (int) $row->livelatest
+                    || self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
@@ -969,10 +1013,23 @@ class reconcile_ledger extends \core\task\scheduled_task {
                 ],
                 static fn(\stdClass $row): bool => gradebook_response::holds_response($row->finalgrade, $row->feedback)
                     && self::gradebook_answers($row)
+                    && self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
         return $acted;
+    }
+
+    /**
+     * Whether the writer would write a probed ledger row.
+     *
+     * A row of the student's team that another team's answer came after is left as it stands ({@see team_cycles}).
+     *
+     * @param \stdClass $row A probe row with isteam, cmid, userid, attemptnumber and teamgroupid.
+     * @return bool
+     */
+    private static function writer_agrees(\stdClass $row): bool {
+        return (int) $row->isteam !== 1 || submission_ledger::awaits_write($row);
     }
 
     /**
