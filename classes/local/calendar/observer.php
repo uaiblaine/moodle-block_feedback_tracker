@@ -28,6 +28,7 @@ namespace block_feedback_tracker\local\calendar;
 
 use block_feedback_tracker\local\audit\recompute_log;
 use block_feedback_tracker\local\sla\dirty_queue;
+use block_feedback_tracker\task\remeasure_scope;
 use block_feedback_tracker\task\requeue_rollups;
 
 /**
@@ -45,6 +46,8 @@ use block_feedback_tracker\task\requeue_rollups;
  * group → that single tuple). A site or course scope is walked by
  * {@see requeue_rollups} in the background, so the request costs the same
  * however many tuples there are; a group scope is one tuple and is queued here.
+ * The answered work of a course or group scope is marked for a new measure by
+ * {@see remeasure_scope}, so the rest of the site keeps its own.
  */
 class observer {
     /**
@@ -99,7 +102,7 @@ class observer {
         $scopelevel = (string) ($other['scopelevel'] ?? 'site');
         $scopeid = (int) ($other['scopeid'] ?? 0);
 
-        self::invalidate();
+        self::invalidate($scopelevel === 'site');
 
         $count = 0;
         switch ($scopelevel) {
@@ -108,6 +111,9 @@ class observer {
                 break;
             case 'course':
                 $count = $scopeid > 0 ? self::requeue($scopeid, dirty_queue::REASON_PAUSE) : 0;
+                if ($scopeid > 0) {
+                    remeasure_scope::queue($scopeid, 0, calendar::current_version());
+                }
                 break;
             case 'group':
                 $count = self::enqueue_group($scopeid);
@@ -134,10 +140,11 @@ class observer {
     /**
      * Move to a new calendar version and drop the engine's per-request memos.
      *
+     * @param bool $everywhere Whether the change reaches every course.
      * @return void
      */
-    private static function invalidate(): void {
-        calendar::bump_version();
+    private static function invalidate(bool $everywhere = true): void {
+        calendar::bump_version($everywhere);
         academic_time::reset_memos();
     }
 
@@ -193,6 +200,7 @@ class observer {
             return 0;
         }
         dirty_queue::enqueue((int) $row->courseid, (int) $row->id, dirty_queue::REASON_PAUSE);
+        remeasure_scope::queue((int) $row->courseid, (int) $row->id, calendar::current_version());
         return 1;
     }
 }

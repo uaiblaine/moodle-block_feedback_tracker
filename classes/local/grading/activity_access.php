@@ -41,8 +41,10 @@ use block_feedback_tracker\local\sla\dashboard_scope;
  * exempt.
  *
  * Every surface that lists submissions or opens one asks this class before it
- * counts. The block's and the dashboard's totals do not: they come from a
- * rollup of the whole class, so they still count these submissions.
+ * counts. The figures about a whole class do not, and still count these
+ * submissions: the totals of the block, of the dashboard and at the top of the
+ * course report, which come from the class rollup, and the report's
+ * academic-days strip.
  */
 final class activity_access {
     /** @var string[] What the course can give and the activity take away. */
@@ -75,8 +77,9 @@ final class activity_access {
 
     /**
      * The refused activities of a scope. One query, which returns only the
-     * activities that are hidden or carry a permission of their own, and
-     * capability checks for those alone: the usual course has none.
+     * activities that are hidden, carry a permission of their own or give the
+     * viewer a role of their own (whose definition may prohibit), and capability
+     * checks for those alone: the usual course has none.
      *
      * @param string $column The {course_modules} column the scope is over.
      * @param int[] $values
@@ -104,8 +107,11 @@ final class activity_access {
                     AND (cm.visible = 0
                          OR EXISTS (SELECT 1
                                       FROM {role_capabilities} rc
-                                     WHERE rc.contextid = ctx.id AND rc.capability $capsql))",
-            $params + $capparams + ['modname' => 'assign', 'ctxmodule' => CONTEXT_MODULE]
+                                     WHERE rc.contextid = ctx.id AND rc.capability $capsql)
+                         OR EXISTS (SELECT 1
+                                      FROM {role_assignments} ra
+                                     WHERE ra.contextid = ctx.id AND ra.userid = :viewerid))",
+            $params + $capparams + ['modname' => 'assign', 'ctxmodule' => CONTEXT_MODULE, 'viewerid' => $viewerid]
         );
         $refused = [];
         foreach ($activities as $activity) {

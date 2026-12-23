@@ -681,9 +681,14 @@ within the contract.
 
 ## What a calendar change recalculates (`local/sla/graded_recomputer.php`)
 
-A new `calver` makes the hourly task measure again every pending row and the
+Every new `calver` makes the hourly task measure the pending rows again. The
 answered rows inside `rollup_service::window_days()` (owner decision,
-2026-12-23), then the stored daily figures of those days. Older answers keep
+2026-12-23), and then the stored daily figures of those days, follow
+`calendar::site_version()`, which only a change that reaches every course
+moves: a pause of one course or group marks its own rows (`remeasure_scope`,
+ten minutes later, for writers that had read the old pauses). Rows go in the
+order they were last measured and the days never wait for the last row, so
+frequent edits delay a figure and never starve it; keep both properties. Older answers keep
 their hours: no headline reads them, and the calendar rows they were measured
 with may be purged. A new measure of an answered row goes in
 `submission_ledger::measure_again()` too, or a calendar change leaves it behind.
@@ -830,8 +835,9 @@ that opens one, also leaves out the activities `activity_access` says are
 refused to the viewer, before it counts (owner decision, 2026-12-23: only an
 explicit refusal, what the course gives and the activity takes, or a hidden
 activity). Whoever lacks `mod/assign:grade` in the course is refused nothing.
-The block's and the dashboard's totals come from the class rollup and still
-count those submissions; the README says so.
+The figures about a whole class still count those submissions, and the README
+says so: the totals of the block, of the dashboard and at the top of the course
+report (the class rollup), and the report's academic-days strip.
 
 ## Submission-status scope (submitted-only)
 
