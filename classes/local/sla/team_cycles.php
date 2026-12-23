@@ -106,11 +106,11 @@ final class team_cycles {
         $last = null;
         $marked = false;
         foreach ($rows as $row) {
+            $marked = $marked || $row->timemarked !== null;
             if ((int) $row->teamgroupid === $teamgroupid) {
                 $own ??= $row;
                 continue;
             }
-            $marked = $marked || $row->timemarked !== null;
             if (self::answered_at($row) > ($last === null ? 0 : self::answered_at($last))) {
                 $last = $row;
             }
@@ -140,7 +140,7 @@ final class team_cycles {
         }
         $unanswered = $own === null || self::answered_at($own) < $handin;
         if ($unanswered && $state['hasmark'] && $state['timemarked'] > $answered) {
-            // Where the other teams were answered in the gradebook only, the activity had no mark yet.
+            // Where no team was marked in the activity, this one included, any mark is its first.
             $given = $marked
                 ? self::given_since((int) $assign->id, (int) $grade->userid, $answered)
                 : (int) $state['timemarked'];
