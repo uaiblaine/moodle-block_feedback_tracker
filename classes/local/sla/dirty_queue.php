@@ -103,6 +103,12 @@ class dirty_queue {
         $now = time();
         $key = ['courseid' => $courseid, 'groupid' => $groupid];
         $existing = $DB->get_record('block_feedback_tracker_queue', $key, 'id, reason');
+        if ($existing && $reason === self::REASON_WINDOW) {
+            /* The hourly pass reaches every waiting tuple. Sent to the back
+             * each time, those the drain had not reached would never be: it
+             * waits where it is, and is recomputed with what this pass wrote. */
+            return;
+        }
         if ($existing) {
             self::touch($existing, $reason, $now);
             return;
