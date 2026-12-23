@@ -26,6 +26,8 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\sla;
 
+use block_feedback_tracker\local\grading\activity_access;
+
 /**
  * One line per marker, read from the slot table ({@see slot_ledger}), for the
  * drill-down's Markers section (owner decision D3).
@@ -36,7 +38,8 @@ namespace block_feedback_tracker\local\sla;
  * on the activity the viewer can see: a module-level prohibit or override, or
  * a hidden activity, hides that activity's marker names and turnaround, and a
  * grant on one module alone shows that module only (a course-level grant
- * reaches every module by inheritance). The gate is here, so no caller can
+ * reaches every module by inheritance). An activity refused to the viewer
+ * ({@see activity_access}) is left out as it is from the page's lists. The gate is here, so no caller can
  * show the figures without it. The rows are the drill-down's: the course, the viewer's visible groups
  * ({@see group_access::visible_group_ids()}) and the page's group filter, and
  * submitted work only, as every SLA read.
@@ -76,6 +79,7 @@ final class marker_figures {
                 $cmids[] = (int) $cm->id;
             }
         }
+        $cmids = array_diff($cmids, activity_access::refused_in_courses([$courseid], $viewerid));
         if (empty($cmids)) {
             return null;
         }

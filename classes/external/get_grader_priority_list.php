@@ -33,8 +33,11 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use block_feedback_tracker\local\calendar\day_counter;
+use block_feedback_tracker\local\grading\activity_access;
 use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\grading\grader_filters;
+use block_feedback_tracker\local\payload\responsiveness_payload;
+use block_feedback_tracker\local\sla\group_access;
 
 /**
  * Returns the top-N pending submissions by effective wait across every course
@@ -136,6 +139,13 @@ class get_grader_priority_list extends external_api {
             . ' AND sub.islatest = 1 AND sub.iscurrent = 1'
             . ' AND ' . $viswhere;
         $sqlparams['substatus'] = \block_feedback_tracker\local\sla\submission_status::SUBMITTED;
+        // A null scope sees the whole site, and nothing is refused to it.
+        $refused = $scope === null ? [] : activity_access::refused_in_courses($scope, $userid);
+        if ($refused) {
+            [$refusedsql, $refusedparams] = $DB->get_in_or_equal($refused, SQL_PARAMS_NAMED, 'refused', false);
+            $where .= " AND sub.cmid $refusedsql";
+            $sqlparams += $refusedparams;
+        }
         /* Marker allocation: only what is pending for the viewer as a marker, decided in
          * the SQL so the LIMIT below takes the top N of the viewer's own queue. */
         [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql(
@@ -221,10 +231,10 @@ class get_grader_priority_list extends external_api {
         if (!empty($groupids)) {
             [$ginsql, $ginparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
             foreach ($DB->get_records_select('groups', "id $ginsql", $ginparams, '', 'id, courseid, name') as $g) {
-                $groupnames[(int) $g->id] = plaintext::format(
-                    (string) $g->name,
-                    \context_course::instance((int) $g->courseid)
-                );
+                $unnamed = in_array((int) $g->id, group_access::unnamed_group_ids((int) $g->courseid, $userid), true);
+                $groupnames[(int) $g->id] = $unnamed
+                    ? responsiveness_payload::fallback_group_name((int) $g->id)
+                    : plaintext::format((string) $g->name, \context_course::instance((int) $g->courseid));
             }
         }
 

@@ -125,6 +125,7 @@ class block_feedback_tracker extends block_base {
      * @return array
      */
     private function build_block_payload(int $courseid, array $groups, int $lastsynced): array {
+        global $USER;
         return [
             'courseid' => $courseid,
             'lastsynced' => $lastsynced,
@@ -132,6 +133,12 @@ class block_feedback_tracker extends block_base {
             // cache key so a calendar-affecting save naturally invalidates any
             // stored pages (mirrors the server's MUC calver keying).
             'calver' => \block_feedback_tracker\local\calendar\calendar::current_version(),
+            // The groups the viewer may see and read the names of now, for the
+            // same key: pages stored before one was lost must not come back.
+            'scope' => \block_feedback_tracker\local\payload\responsiveness_payload::groups_stamp(
+                $courseid,
+                (int) $USER->id
+            ),
             'groups' => $groups,
             'i18n' => \block_feedback_tracker\local\output\bootstrap::i18n_bundle(),
             'config' => \block_feedback_tracker\local\output\bootstrap::config_bundle(),

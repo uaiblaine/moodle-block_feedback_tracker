@@ -175,7 +175,7 @@ class bulk_remove_blocks extends \core\task\adhoc_task {
         } catch (\Throwable $e) {
             $this->report_failure($courseid, $e);
             $retry = new discard_course_data();
-            $retry->set_custom_data(['courseid' => $courseid]);
+            $retry->set_custom_data(['courseid' => $courseid, 'explicit' => 1]);
             \core\task\manager::queue_adhoc_task($retry, true);
             return 0;
         }

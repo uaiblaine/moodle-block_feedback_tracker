@@ -31,6 +31,7 @@ $string['acaday_legend_ongoal'] = 'On target';
 $string['acaday_legend_paused'] = 'Paused';
 $string['acaday_legend_regular'] = 'Regular';
 $string['acaday_loading'] = 'Loading academic days…';
+$string['acaday_nodata'] = 'Nothing graded';
 $string['acaday_recess_one'] = 'recess day';
 $string['acaday_title'] = 'Last 30 academic days';
 $string['alloc_split_tip'] = 'Time waiting to be allocated to a marker, then the marker\'s own turnaround. The first part belongs to whoever runs the allocation, not to the marker.';
@@ -88,14 +89,54 @@ $string['bulk_filter_anycategory'] = 'Any category';
 $string['bulk_filter_apply'] = 'Find courses';
 $string['bulk_filter_category'] = 'Category';
 $string['bulk_filter_endedbefore'] = 'Ended before';
-$string['bulk_filter_endedbefore_help'] = 'Courses whose end date falls before this. Moodle\'s end date is optional, so courses that never had one are not matched by this question — use "No end date set" for those.';
+$string['bulk_filter_endedbefore_help'] = 'Lists the courses whose end date is earlier than this date.
+
+When to use it:
+
+- To clear a finished term: choose the day after the term ended.
+- Not for courses without an end date, which it never finds: use "No end date set" or "Started before" for those.
+
+**Example:** with 1 January 2026, a course that ended on 15 December 2025 is listed and one that ends on 30 January 2026 is not.
+
+When you also use "Started before" or "No end date set", a course is listed if it matches any of them. "Category" and "Hidden courses only" then narrow that list.';
 $string['bulk_filter_hiddenonly'] = 'Hidden courses only';
-$string['bulk_filter_hiddenonly_help'] = 'Restrict to courses hidden from students, which is usually what an archived course looks like.';
+$string['bulk_filter_hiddenonly_help'] = 'Leaves out of the list every course that students can see.
+
+- **Ticked**: only courses hidden from students are listed.
+- **Not ticked**: hidden and visible courses are listed.
+
+When to use each one:
+
+- Your site hides courses when it archives them: ticked.
+- Finished courses stay open to students: not ticked.
+
+**Example:** ticked, with "Ended before" set to 1 January 2026, it lists the courses that ended before that day and are hidden.';
 $string['bulk_filter_noenddate'] = 'No end date set';
-$string['bulk_filter_noenddate_help'] = 'Include courses with no end date at all. Combined with the date questions this is a union, not a second search.';
+$string['bulk_filter_noenddate_help'] = 'Adds to the list the courses that have no end date.
+
+- **Ticked**: every course without an end date is listed, together with the ones the two dates find.
+- **Not ticked**: this question adds nothing. When a date is filled in, a course without an end date is listed only if "Started before" finds it.
+
+When to use each one:
+
+- You want to look through every course without an end date: ticked.
+- You want only old courses: not ticked, and use "Started before". It also lists old courses that have an end date.
+
+**Example:** ticked, with "Ended before" set to 1 January 2026, it lists the courses that ended before that day and all the courses without an end date, even those still running.
+
+"Category" and "Hidden courses only" then narrow the whole list: a course must match them too.';
 $string['bulk_filter_required'] = 'Answer at least one filter question.';
 $string['bulk_filter_startedbefore'] = 'Started before';
-$string['bulk_filter_startedbefore_help'] = 'Courses whose start date falls before this. Useful for old courses that were never given an end date.';
+$string['bulk_filter_startedbefore_help'] = 'Lists the courses whose start date is earlier than this date, whether they have ended or not.
+
+When to use it:
+
+- To find old courses that were never given an end date.
+- Not for a term that has just ended, whose courses have an end date: use "Ended before".
+
+**Example:** with 1 January 2024, a course that started on 5 February 2023 is listed even if it has no end date.
+
+When you also use "Ended before" or "No end date set", a course is listed if it matches any of them. "Category" and "Hidden courses only" then narrow that list.';
 $string['bulk_hidden'] = 'Hidden';
 $string['bulk_intro'] = 'Remove the Feedback Flow block from courses that are over. Removing the block stops the course being measured; whether its measured history is then discarded depends on the removal-cleanup setting. Answer at least one filter question — this tool does not offer the whole site by default.';
 $string['bulk_loadmore'] = 'Load 25 more';
@@ -121,6 +162,8 @@ $string['cachedef_site_comparison'] = 'Site-wide median + percentile benchmarks.
 $string['caleditor_bulk_button'] = 'Import';
 $string['caleditor_bulk_error_format'] = 'Expected: YYYY-MM-DD, type[, note]';
 $string['caleditor_bulk_error_line'] = 'Line {$a->line}: {$a->raw} — {$a->message}';
+$string['caleditor_bulk_error_note'] = 'The note has {$a->length} characters; at most {$a->max} fit';
+$string['caleditor_bulk_error_save'] = 'This line could not be saved. Try it again.';
 $string['caleditor_bulk_heading'] = 'Bulk CSV import';
 $string['caleditor_bulk_result'] = '{$a->saved} days saved, {$a->errors} errors.';
 $string['caleditor_col_actions'] = 'Actions';
@@ -154,6 +197,7 @@ $string['caleditor_pause_saved'] = 'Pause window saved.';
 $string['caleditor_pauses_add'] = 'Add a pause window';
 $string['caleditor_pauses_empty'] = 'No manual pause windows are configured.';
 $string['caleditor_pauses_heading'] = 'Manual pause windows';
+$string['caleditor_recalculation'] = 'After a change on this page, waiting submissions and work graded in the last {$a} days are measured again in the background. Work graded before that keeps the hours it already has.';
 $string['caleditor_scope_course'] = 'Course';
 $string['caleditor_scope_group'] = 'Group';
 $string['caleditor_scope_site'] = 'Site';
@@ -187,6 +231,10 @@ $string['checkreadonlysessions'] = 'Read-only sessions';
 $string['checkreadonlysessions_details'] = 'Feedback Flow\'s web services are reads declared read-only, and core honours that only when <code>$CFG-&gt;enable_read_only_sessions = true;</code> is set in config.php. It is not an admin setting. Without it the calls a dashboard or report load starts together answer one after another. Measured on a development site with 500 courses, the calls of a course report all answered within 61 to 75 ms with the flag, against 357 to 458 ms without. Before enabling it, map every cache definition in session mode to a store other than the session store, for example a Redis store as the default for the application and session modes: core refuses to start a session while any of them is stored in the session store. The plugin\'s README explains the steps.';
 $string['checkreadonlysessions_ok'] = 'Read-only sessions are enabled, so Feedback Flow\'s reads do not wait for each other on the session lock.';
 $string['checkreadonlysessions_warning'] = 'Read-only sessions are not enabled, so Feedback Flow\'s reads wait for each other on the session lock.';
+$string['checkrecomputelag'] = 'Recomputes up to date';
+$string['checkrecomputelag_details'] = 'Oldest waiting time not updated: {$a->pending}. Oldest class summary in the queue: {$a->queued}. The hourly task updates the waiting times and the drain task recomputes the class summaries. When either falls hours behind, check that cron runs on this site and how long both tasks take, then raise the time cap or the batch sizes in the Performance section of the plugin\'s settings.';
+$string['checkrecomputelag_ok'] = 'Waiting times and class summaries are up to date.';
+$string['checkrecomputelag_warning'] = 'Waiting times or class summaries are hours behind.';
 $string['connection_lost'] = 'Connection lost. Check your internet and try again.';
 $string['connection_reload'] = 'Reload page';
 $string['connection_retry'] = 'Try again';
@@ -333,7 +381,7 @@ $string['paused_breakdown_weekend'] = 'weekend days';
 $string['paused_callout_days'] = 'days paused in the last 30';
 $string['paused_callout_event_plural'] = 'events';
 $string['paused_callout_event_singular'] = 'event';
-$string['peer_department'] = 'Department';
+$string['peer_department'] = 'Site median';
 $string['peer_title'] = 'Peer context';
 $string['peer_top10'] = 'Top 10%';
 $string['peer_you'] = 'You';
@@ -362,6 +410,7 @@ $string['pendingreport_row_paused_graded_tip_days'] = 'Grading occurred during a
 $string['pendingreport_row_paused_tip'] = 'Wait crossed a paused period (weekend / holiday). Score reflects only business-time.';
 $string['pendingreport_row_paused_tip_days'] = 'Wait crossed a paused period (weekend / holiday). Score reflects only business days.';
 $string['pendingreport_search_placeholder'] = 'Search by name…';
+$string['pendingreport_stale_rows'] = 'The rows below are from the previous filter.';
 $string['pendingreport_subline_classes'] = '{$a->total} submissions awaiting feedback across {$a->groups} classes';
 $string['pendingreport_subline_graded'] = '{$a} graded';
 $string['pendingreport_subline_pending'] = '{$a} awaiting feedback';
@@ -458,7 +507,7 @@ $string['settings_bucket_thresholds_days'] = 'Business-days bucket thresholds';
 $string['settings_bucket_thresholds_days_desc'] = 'Comma-separated cutoffs for excellent / good / up-next / priority in elapsed business days, used instead of the hour thresholds when the wait-time display unit is "Business days". Bounds are inclusive: with the default 2,5,10 a wait of up to 2 business days is excellent, 3-5 good, 6-10 up-next, and over 10 priority. Each cutoff must be greater than the one before it.';
 $string['settings_bucket_thresholds_eff'] = 'Effective-hours bucket thresholds';
 $string['settings_bucket_thresholds_eff_desc'] = 'Comma-separated cutoffs for excellent / good / up-next / priority, in effective hours. Each cutoff must be greater than the one before it.';
-$string['settings_calendar_behaviour_desc'] = 'Platform-wide rules that drive the academic-time engine. Calendar days, business hours, and pause windows themselves are managed in the Calendar editor.';
+$string['settings_calendar_behaviour_desc'] = 'Platform-wide rules that drive the academic-time engine. Calendar days, business hours, and pause windows themselves are managed in the Calendar editor. After a change, waiting submissions and work graded inside the recent-stats window (30 days by default) are measured again in the background; work graded before that keeps the hours it already has.';
 $string['settings_calendar_behaviour_heading'] = 'Calendar behaviour';
 $string['settings_display_time_unit'] = 'Effective-time display unit';
 $string['settings_display_time_unit_desc'] = 'How wait times are shown across the in-course block, dashboard and report. "Business hours" keeps the effective academic-hours figures. "Business days" counts the days between submission and grading dates, ignoring the time of day — business days skip weekends, holidays and recesses, while the perceived wait counts every calendar day (e.g. submitted Friday evening, graded Monday: 1 business day, 3 calendar days). Display-only — the score still uses effective hours and no recompute is triggered.';
@@ -489,7 +538,7 @@ $string['settings_group_title_fields_desc'] = 'Comma-separated custom group-fiel
 $string['settings_pausemode_clipped'] = 'Clipped (strict business-time contract; default)';
 $string['settings_pausemode_live'] = 'Live (manual pauses are recorded but do not reduce effective hours)';
 $string['settings_pending_batch_size'] = 'Pending recompute batch size';
-$string['settings_pending_batch_size_desc'] = 'Pending submissions the hourly task brings up to date per run. Raise it if waiting times on the dashboard lag by more than an hour.';
+$string['settings_pending_batch_size_desc'] = 'Pending submissions the hourly task brings up to date in one batch. It repeats batches until none is left or the time cap below is reached, so raise the time cap first if waiting times on the dashboard lag by more than an hour.';
 $string['settings_performance_desc'] = 'Batch sizes and time caps of the scheduled tasks. The defaults suit most sites: change a value only when the task it names is slow or heavy on the database, and check the effect in the recompute audit log (Tools section below).';
 $string['settings_performance_heading'] = 'Performance';
 $string['settings_process_hidden_courses'] = 'Process hidden courses';
@@ -500,38 +549,76 @@ $string['settings_purge_inactive_after_days'] = 'Purge inactive calendar rows af
 $string['settings_purge_inactive_after_days_desc'] = 'Drop calendar days and closed pause windows older than this many days.';
 $string['settings_recompute_batch_size'] = 'Recompute batch size';
 $string['settings_recompute_batch_size_desc'] = 'Rollups (one per course and group) the drain task recomputes per run, every 5 minutes. Once an hour, up to six runs\' worth of rollups that nothing has refreshed for a day are queued as well. Raise it if the queue keeps growing between runs; lower it if a run takes too long.';
-$string['settings_reconcile_active'] = 'Reconcile the ledger periodically';
-$string['settings_reconcile_active_desc'] = 'Runs the scheduled reconciliation, every 2 hours, which repairs the ledger for what Moodle changes without firing an event: another attempt allowed, blind marking, grades and overrides made in the gradebook, course reset, unenrolment, date and override changes. Keep it on; turn it off only briefly to diagnose load, since those changes then go unnoticed.';
+$string['settings_reconcile_active'] = 'Reconcile the measurements regularly';
+$string['settings_reconcile_active_desc'] = 'Every 2 hours, looks for what changed in Moodle without this plugin being told and corrects the measurements: another attempt allowed, grades typed in the gradebook, a course reset, an unenrolment, changed dates.
+
+- **Ticked** (the default): the figures catch up by themselves.
+- **Not ticked**: those changes do not reach the figures.
+
+When to use each one:
+
+- Normal use: ticked.
+- The site is slow and you want to know whether this task is the cause: not ticked, for a short time only.';
 $string['settings_reconcile_batch_size'] = 'Reconciliation batch size';
-$string['settings_reconcile_batch_size_desc'] = 'Rows each reconciliation sweep checks per query. Default 1000, at most 10000. On large sites 1000 to 2000 is the cheapest per row: higher values make every query heavier, lower ones need more queries. Rarely worth changing.';
+$string['settings_reconcile_batch_size_desc'] = 'How many records the reconciliation checks in one query. The default is 1000 and the maximum is 10000. A larger number makes each query heavier; a smaller one makes more queries.
+
+**Example:** on a site with millions of submissions, a number between 1000 and 2000 costs the database least. Most sites never need to change it.';
 $string['settings_reconcile_time_cap_seconds'] = 'Reconciliation time cap (seconds)';
-$string['settings_reconcile_time_cap_seconds_desc'] = 'Most time one reconciliation run, every 2 hours, may take, shared by its nine sweeps; the next run resumes where this one stopped. Lower it if the run weighs on the database at busy times; raise it if repairs (another attempt allowed, a gradebook grade, an unenrolment) take too long to show.';
+$string['settings_reconcile_time_cap_seconds_desc'] = 'How long one run of the reconciliation may take, in seconds. It runs every 2 hours, and each run goes on from where the last one stopped.
+
+- Lower it when the site is slow while the task runs.
+- Raise it when changes such as another attempt allowed, a gradebook grade or an unenrolment take too long to reach the figures.
+
+**Example:** with 50, the default, a run stops after about 50 seconds even when there is more to check.';
 $string['settings_release_stops_clock'] = 'Stop the clock at release, not at marking';
 $string['settings_release_stops_clock_desc'] = 'Only affects activities that use marking workflow. When off (the default) the response time stops the moment a marker saves a grade, which is the historical behaviour. When on, it stops when the marking workflow reaches "Released" — the moment the feedback actually becomes visible to the student — so a grade sitting unreleased keeps counting as pending. Either way the release moment is recorded and marked-but-unreleased submissions are flagged in the reports. Turning this on changes historical figures on courses that use marking workflow: recompute afterwards with cli/recompute_all.php and cli/backfill_trends.php, otherwise the headline and the sparkline disagree.';
 $string['settings_removal_cleanup_active'] = 'Discard a course\'s data when the block is removed';
-$string['settings_removal_cleanup_active_desc'] = 'When the block is removed from a course, discard that course\'s measured history after the grace period below. Off by default: existing sites keep today\'s behaviour, where removing the block simply stops the course being processed and the data stays. Moodle\'s own convention for blocks is to delete immediately, but this block is a gate rather than the owner of its data — the history belongs to the course, and the plugin\'s tables are not included in course backups, so there is nothing to restore from if it goes.';
+$string['settings_removal_cleanup_active_desc'] = 'What happens to a course\'s measured history after the block is removed from the course.
+
+- **Not ticked** (the default): the course is no longer measured and its history stays.
+- **Ticked**: the history is deleted when the time in "Grace period before discarding" is over.
+
+When to use each one:
+
+- You may put the block back later, or want to keep the old figures: not ticked.
+- Your data policy says that figures nobody follows any more must go: ticked.
+
+Unticking it during the grace period keeps the history that was waiting to be deleted. A deleted history comes back only from a course backup made with "Measurements in course backups" set to "Include the measurements".';
 $string['settings_removal_grace_follow_recyclebin'] = 'Follow the site\'s recycle-bin retention';
-$string['settings_removal_grace_follow_recyclebin_desc'] = 'Use the longest enabled recycle-bin window (tool_recyclebin\'s course and category bins) when it exceeds the grace period above, so this plugin is never quicker to discard a course\'s history than the site is to discard the course itself. A recycle bin set to never expire is ignored rather than treated as an infinite grace, which would silently disable the cleanup altogether.';
+$string['settings_removal_grace_follow_recyclebin_desc'] = 'Keeps the history of a removed block for at least as long as the site\'s recycle bin keeps what is deleted.
+
+- **Ticked** (the default): the longest time set for the course and category recycle bins is used when it is longer than "Grace period before discarding".
+- **Not ticked**: only the grace period counts.
+
+**Example:** with a grace period of 7 days and a recycle bin that keeps courses for 30 days, the history is kept for 30 days when this is ticked and for 7 when it is not.
+
+A recycle bin that never empties is not taken into account.';
 $string['settings_removal_grace_seconds'] = 'Grace period before discarding';
-$string['settings_removal_grace_seconds_desc'] = 'How long a removed block\'s course data survives, so an accidental removal can be undone by simply putting the block back. The scheduled discard re-checks at run time whether the block returned, which is what makes routine course restores and imports safe: those remove every block from the course before putting them back. Minimum one hour.';
+$string['settings_removal_grace_seconds_desc'] = 'How long a course\'s measured history is kept after the block is removed. Put the block back during this time and nothing is lost. The minimum is one hour.
+
+**Example:** with 7 days, a block removed by mistake on a Monday can be put back until the next Monday.
+
+Restoring or importing a course takes the block out and puts it back, so a very short time puts that history at risk. This has no effect while "Discard a course\'s data when the block is removed" is not ticked.';
 $string['settings_retention_active'] = 'Discard measured history past its retention window';
 $string['settings_retention_active_desc'] = 'Deletes closed measurements older than the retention window, with the daily series. Off by default because it deletes data; pending submissions are never deleted. Turn it on when your data policy limits how long this history is kept. It also limits the Graded tab and the site benchmarks to the window, and it does not reduce the reconciliation load.';
 $string['settings_retention_batch_size'] = 'Retention batch size';
-$string['settings_retention_batch_size_desc'] = 'Rows deleted per table in each daily run. Lower it if the first runs on a long-lived site hold the database too long; the backlog then takes more days to clear.';
+$string['settings_retention_batch_size_desc'] = 'Rows deleted per query in the daily run, at most 10000. The run repeats the query until nothing older than the window is left or its time is up. Lower it if each query holds the database too long.';
 $string['settings_retention_days'] = 'Retention window (days)';
 $string['settings_retention_days_desc'] = 'How long a closed measurement is kept, counted from its grading. Default 365; values below 30 fall back to 365, because the 30-day statistics are built from these rows. No effect while retention is off.';
 $string['settings_score_thresholds_band'] = 'Score band thresholds';
 $string['settings_score_thresholds_band_desc'] = 'Comma-separated score cutoffs (0-100) for excellent / good / regular. Scores below the regular cutoff are classified as priority. Each cutoff must be lower than the one before it.';
-$string['settings_scoring_desc'] = 'How the Academic Responsiveness Score is computed. The five weights are normalised to sum to 1.0 on save.';
+$string['settings_scoring_desc'] = 'How the Academic Responsiveness Score is computed. The five weights are shares of the score. When they do not add up to about 1, they are rescaled each time a score is calculated; the values you type are kept as they are.';
 $string['settings_scoring_heading'] = 'Scoring';
 $string['settings_show_paused_today_indicator'] = 'Show scheduled-pause notice';
 $string['settings_show_paused_today_indicator_desc'] = 'Display the upcoming scheduled-pause notice ("Upcoming pause: ...") on the block, dashboard and report. It appears three days before a pause and is removed the day after it ends.';
 $string['settings_show_peer_context'] = 'Show peer comparison';
-$string['settings_show_peer_context_desc'] = 'Show the supportive peer-comparison panel (You / Department / Top 10%) on each group card in the in-course block. Turn off to hide it on every card. The panel also hides automatically when there is no department or top-10% data to compare against.';
-$string['settings_show_perceived_time'] = 'Show perceived (wall-clock) time';
-$string['settings_show_perceived_time_desc'] = 'Show wall-clock hours alongside effective hours so reviewers can see the underlying calendar time.';
+$string['settings_show_peer_context_desc'] = 'Show the comparison panel (You / Site median / Top 10%) on each group card in the in-course block. The comparison is with every other class on the site that has a score. Turn off to hide it on every card. The panel also hides by itself while fewer than three other classes have a score.';
 $string['settings_sla_goal_days'] = 'Target time (business days)';
-$string['settings_sla_goal_days_desc'] = 'Day-mode twin of the target time, in elapsed business days. When the wait-time display unit is "Business days" it bounds the within-target share and separates pending work within the target time from work over it; the responsiveness score always uses the target time in effective hours above, so switching the display unit never changes the score.';
+$string['settings_sla_goal_days_desc'] = 'How many business days a teacher has to return feedback when waiting times are shown in days. Work answered in up to this many days is within the target; work that waits longer is over it.
+
+**Example:** with 2, work handed in on Friday and graded on Tuesday took 2 business days and is within the target. Graded on Wednesday, it is over.
+
+It counts only while "Effective-time display unit" is "Business days". The score always uses "Target time (effective hours)", so this number never changes a score.';
 $string['settings_sla_goal_hours'] = 'Target time (effective hours)';
 $string['settings_sla_goal_hours_desc'] = 'Reference time to return feedback on a submission, measured in effective business hours. It is a reference for the indicators, not a contractual commitment.';
 $string['settings_thresholds_error_ascending'] = 'Enter the three values in increasing order, each larger than the one before.';
@@ -545,8 +632,22 @@ $string['settings_timezone_server'] = 'Server default';
 $string['settings_trend_window_days'] = 'Recent stats window (days)';
 $string['settings_trend_window_days_desc'] = 'Window for the recent graded stats (within-target share, median, counts) and the sparkline. The trend term uses a fixed rolling weekly cycle and ignores this.';
 $string['settings_views_heading'] = 'Views';
-$string['settings_weekendmask'] = 'Weekend mask';
-$string['settings_weekendmask_desc'] = 'Bitmask of weekend days. Mon=1, Tue=2, Wed=4, Thu=8, Fri=16, Sat=32, Sun=64. Default 96 = Sat+Sun.';
+$string['settings_weekendmask'] = 'Weekend days';
+$string['settings_weekendmask_desc'] = 'The days of the week on which waiting time stops. Add up the numbers of your weekend days and type the total.
+
+- **Monday**: 1
+- **Tuesday**: 2
+- **Wednesday**: 4
+- **Thursday**: 8
+- **Friday**: 16
+- **Saturday**: 32
+- **Sunday**: 64
+
+**Example:** Saturday and Sunday are 32 + 64 = 96, the default. Friday and Saturday are 16 + 32 = 48. Sunday alone is 64.
+
+With 0, Saturday and Sunday are used. While "Exclude weekends" is not ticked, this number has no effect.
+
+A day that is not a weekend day counts only the hours it has in the calendar editor, and a new site has hours from Monday to Friday only. To count time on a Saturday or a Sunday, give that day its hours there too, or untick "Enable business hours (team active window)".';
 $string['settings_weight_compliance'] = 'Weight: within target';
 $string['settings_weight_compliance_desc'] = 'How much weight the share of the last 30 days\' graded submissions returned within the target time carries (default 0.40).';
 $string['settings_weight_critical'] = 'Weight: priority';
@@ -596,6 +697,9 @@ $string['sim_trend_dropped_note'] = 'With no trend yet, its weight is shared acr
 $string['sim_weights_heading'] = 'Criterion weights';
 $string['sim_weights_normalized'] = 'Weights are normalised to total 1.0 when scoring';
 $string['sim_weights_reset'] = 'Reset to current settings';
+$string['sort_ascending'] = 'Ascending';
+$string['sort_descending'] = 'Descending';
+$string['sort_order'] = 'Order';
 $string['sparkline_aria'] = 'Trend over the last 14 days';
 $string['sparkline_zone_label'] = 'Desired speed: 0 to {$a}';
 $string['spike_react_title'] = 'Feedback Flow — React spike';
@@ -627,6 +731,7 @@ $string['task_recompute_trend'] = 'Feedback Flow: recompute daily trend';
 $string['task_reconcile_ledger'] = 'Feedback Flow: reconcile the ledger against the assignment tables';
 $string['task_rederive_activity'] = 'Feedback Flow: re-derive the measurements of one assignment';
 $string['task_rederive_course'] = 'Feedback Flow: rebuild the measurements of a restored course';
+$string['task_remeasure_scope'] = 'Feedback Flow: measure one course or group again after a pause change';
 $string['task_requeue_rollups'] = 'Feedback Flow: re-queue the rollups after a calendar or settings change';
 $string['task_stamp_allocations'] = 'Feedback Flow: record marker allocations the reconciler found';
 $string['timeline_norule'] = 'no rule';

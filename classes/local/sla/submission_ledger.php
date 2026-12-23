@@ -68,6 +68,10 @@ class submission_ledger {
      */
     public const ALLOC_SOURCE_LATE = 'late';
 
+    /** The ledger columns {@see self::measure_again()} reads. */
+    public const MEASURED_FIELDS = 'id, courseid, groupid, timesubmitted, timegraded, timemarked,
+        timeallocated, timeallocmarker, allocattrib';
+
     /**
      * Responsible marker under the manual method: the teacher who saved the
      * final grade (`{assign_grades}.grader` read when the cycle first got it).
@@ -1104,7 +1108,12 @@ class submission_ledger {
 
         $out = $none;
         $out['known'] = true;
-        if ($allocated > $timesubmitted) {
+        if ($timegraded !== null && $allocated > $timegraded) {
+            /* Answered before anybody was allocated: the work never waited in
+             * the queue. Within one second the order is unknown, and one save
+             * can do both, so that work keeps the wait it had. */
+            $out['queuehours'] = null;
+        } else if ($allocated > $timesubmitted) {
             $out['queuehours'] = academic_time::elapsed_effective_hours(
                 $courseid,
                 $groupid,
@@ -1129,6 +1138,54 @@ class submission_ledger {
         $out['allocdays'] = day_counter::business_days($current, $upper);
         $out['allocbucket'] = bucket::for_effective($hours);
         return $out;
+    }
+
+    /**
+     * When the activity itself answered a stored cycle: a gradebook answer
+     * closes the student's wait but not the marker's work.
+     *
+     * @param \stdClass $row A ledger row with timemarked and timegraded.
+     * @return int|null
+     */
+    private static function marked_at(\stdClass $row): ?int {
+        return $row->timemarked !== null && $row->timegraded !== null ? (int) $row->timegraded : null;
+    }
+
+    /**
+     * The measures of an answered cycle, taken again under the calendar in force now.
+     *
+     * The instants stay as recorded; only what is counted between them is new.
+     *
+     * @param \stdClass $row A ledger row with {@see self::MEASURED_FIELDS} and a timegraded.
+     * @return \stdClass The columns to update, with the row's id.
+     */
+    public static function measure_again(\stdClass $row): \stdClass {
+        $courseid = (int) $row->courseid;
+        $groupid = (int) $row->groupid;
+        $submitted = (int) $row->timesubmitted;
+        $graded = (int) $row->timegraded;
+        $now = time();
+        $hours = $submitted > 0 && $graded > $submitted
+            ? academic_time::elapsed_effective_hours($courseid, $groupid, $submitted, $graded)
+            : 0.0;
+        $update = (object) [
+            'id'              => (int) $row->id,
+            'waitinghours'    => $submitted > 0 ? round(max(0.0, ($graded - $submitted) / 3600.0), 2) : 0.0,
+            'effectivehours'  => $hours,
+            'effectivedays'   => $submitted > 0 ? day_counter::business_days($submitted, $graded) : null,
+            'effectiveasof'   => $now,
+            'effectivecalver' => calendar::current_version(),
+            'slabucket'       => bucket::for_effective($hours),
+            'timemodified'    => $now,
+        ];
+        $alloc = self::allocation_measures($row, $courseid, $groupid, $submitted, self::marked_at($row));
+        if ($alloc['known']) {
+            $update->queuehours = $alloc['queuehours'];
+            $update->allochours = $alloc['allochours'];
+            $update->allocdays = $alloc['allocdays'];
+            $update->allocbucket = $alloc['allocbucket'];
+        }
+        return $update;
     }
 
     /**
@@ -1414,14 +1471,22 @@ class submission_ledger {
             ]
         );
         /* Only rows the release policy left open are closed here; under the
-         * default policy the mark already stopped their clock. */
-        $DB->set_field_select(
+         * default policy the mark already stopped their clock. Their hours are
+         * those of the last hourly pass until then, so they are measured up to
+         * the release. */
+        $closing = $DB->get_records_select(
             'block_feedback_tracker_sub',
-            'timegraded',
-            $when,
             'cmid = :cmid AND userid = :userid AND timemarked IS NOT NULL AND timegraded IS NULL',
-            ['cmid' => $cmid, 'userid' => $userid]
+            ['cmid' => $cmid, 'userid' => $userid],
+            '',
+            self::MEASURED_FIELDS
         );
+        foreach ($closing as $row) {
+            $row->timegraded = $when;
+            $update = self::measure_again($row);
+            $update->timegraded = $when;
+            $DB->update_record('block_feedback_tracker_sub', $update);
+        }
 
         $rows = $DB->get_records(
             'block_feedback_tracker_sub',
@@ -1491,7 +1556,7 @@ class submission_ledger {
             'block_feedback_tracker_sub',
             ['cmid' => $cmid, 'userid' => $userid],
             '',
-            'id, courseid, groupid, timesubmitted, timeallocated, allocmarkerid, allocattrib'
+            'id, courseid, groupid, timesubmitted, timegraded, timemarked, timeallocated, allocmarkerid, allocattrib'
         );
         $tuples = [];
         foreach ($rows as $row) {
@@ -1513,15 +1578,19 @@ class submission_ledger {
                     $update->timeallocated = $when;
                     /* The coordination queue closes now, so measure it now —
                      * the value is final and nothing later can recover it if
-                     * the row is rebuilt from a different starting point. */
-                    $update->queuehours = $when > (int) $row->timesubmitted
-                        ? academic_time::elapsed_effective_hours(
-                            (int) $row->courseid,
-                            (int) $row->groupid,
-                            (int) $row->timesubmitted,
-                            $when
-                        )
-                        : 0.0;
+                     * the row is rebuilt from a different starting point. The
+                     * instant is stamped on answered cycles too, or the
+                     * reconciler would keep finding them unstamped, but an
+                     * allocation made after the answer measures no queue. */
+                    $row->timeallocated = $when;
+                    $row->timeallocmarker = $when;
+                    $update->queuehours = self::allocation_measures(
+                        $row,
+                        (int) $row->courseid,
+                        (int) $row->groupid,
+                        (int) $row->timesubmitted,
+                        self::marked_at($row)
+                    )['queuehours'];
                     $stamped = true;
                 }
                 if (!$decided && (int) $row->allocmarkerid !== $marker) {
@@ -1597,6 +1666,160 @@ class submission_ledger {
             }
         }
         return array_values($groupids);
+    }
+
+    /**
+     * Bring one user's team rows into line with the teams they are in now.
+     *
+     * A team's hand-in is one row in core and one per member here, written for
+     * the members of that moment. Somebody who changes team afterwards answers
+     * for the new team's work: an open row of another team goes, and the work
+     * the new team has already handed in gets this member's row. A row already
+     * answered is history and stays, unless the new team handed in after that
+     * answer, which opens a cycle as any later hand-in does.
+     *
+     * Reads are per user and per distinct grouping the course's team activities
+     * use, never per member of a team; writes are this user's rows.
+     *
+     * @param int $courseid
+     * @param int $userid
+     * @return void
+     */
+    public static function follow_team(int $courseid, int $userid): void {
+        global $DB;
+        $assigns = $DB->get_records_sql(
+            "SELECT cm.id AS cmid, a.*
+               FROM {course_modules} cm
+               JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+               JOIN {assign} a ON a.id = cm.instance
+              WHERE cm.course = :courseid AND a.teamsubmission = 1",
+            ['modname' => 'assign', 'courseid' => $courseid]
+        );
+        if (!$assigns) {
+            return;
+        }
+
+        $byrule = [];
+        $teams = [];
+        foreach ($assigns as $cmid => $assign) {
+            $rule = (int) $assign->teamsubmissiongroupingid . ':' . (int) $assign->preventsubmissionnotingroup;
+            if (!array_key_exists($rule, $byrule)) {
+                $byrule[$rule] = self::team_group_for_user($assign, $courseid, $userid);
+            }
+            $teams[$cmid] = $byrule[$rule];
+        }
+
+        $moved = [];
+        $answered = [];
+        $settled = [];
+        $rows = $DB->get_records(
+            'block_feedback_tracker_sub',
+            ['courseid' => $courseid, 'userid' => $userid],
+            '',
+            'id, cmid, attemptnumber, islatest, iscurrent, teamgroupid, timegraded, timemarked, timedismissed'
+        );
+        foreach ($rows as $row) {
+            $cmid = (int) $row->cmid;
+            if (!array_key_exists($cmid, $teams)) {
+                continue;
+            }
+            $attempt = $cmid . ':' . (int) $row->attemptnumber;
+            // An earlier cycle is history whatever its team: the writer would rewrite it once the open one is gone.
+            $past = (int) $row->iscurrent === 0;
+            if (!$past && $teams[$cmid] !== null && (int) $row->teamgroupid === $teams[$cmid]) {
+                $settled[$attempt] = true;
+            } else if ($past || $row->timegraded !== null || $row->timedismissed !== null) {
+                $answered[$attempt] = max(
+                    $answered[$attempt] ?? 0,
+                    (int) $row->timegraded,
+                    (int) $row->timemarked,
+                    (int) $row->timedismissed
+                );
+            } else if ((int) $row->islatest === 1) {
+                $moved[] = (int) $row->id;
+            }
+        }
+        if ($moved) {
+            [$insql, $params] = $DB->get_in_or_equal($moved, SQL_PARAMS_NAMED, 'mv');
+            self::delete_rows_and_requeue("id $insql", $params, dirty_queue::REASON_SUBMISSION);
+        }
+
+        self::join_team_hand_ins($courseid, $userid, $assigns, $teams, $settled, $answered);
+    }
+
+    /**
+     * Write one member's rows for what their teams have already handed in.
+     *
+     * Nothing older than {@see retention::cutoff()}, the reconciler's rule too:
+     * retention may have deleted that row.
+     *
+     * @param int $courseid
+     * @param int $userid
+     * @param array $assigns The course's team {assign} rows, by course module id.
+     * @param array $teams The user's team in each: a group id, 0 for the default group, null for none.
+     * @param array $settled "cmid:attempt" keys that already have a row of the team.
+     * @param array $answered When the rows kept from another team were answered, by the same key.
+     * @return void
+     */
+    private static function join_team_hand_ins(
+        int $courseid,
+        int $userid,
+        array $assigns,
+        array $teams,
+        array $settled,
+        array $answered
+    ): void {
+        global $DB;
+        $teams = array_filter($teams, static fn($team): bool => $team !== null);
+        if (
+            !$teams
+            || self::should_skip_submitter($courseid, $userid)
+            || !is_enrolled(\context_course::instance($courseid), $userid, 'mod/assign:submit', true)
+        ) {
+            return;
+        }
+        $cmids = [];
+        foreach (array_keys($teams) as $cmid) {
+            $cmids[(int) $assigns[$cmid]->id] = $cmid;
+        }
+        [$asql, $aparams] = $DB->get_in_or_equal(array_keys($cmids), SQL_PARAMS_NAMED, 'as');
+        [$gsql, $gparams] = $DB->get_in_or_equal(array_values(array_unique($teams)), SQL_PARAMS_NAMED, 'gr');
+        $handins = $DB->get_records_select(
+            'assign_submission',
+            "assignment $asql AND groupid $gsql AND userid = 0 AND latest = 1 AND status = :status AND timemodified >= :floor",
+            $aparams + $gparams + ['status' => submission_status::SUBMITTED, 'floor' => retention::cutoff() ?? 0],
+            'id ASC',
+            'id, assignment, groupid, attemptnumber, timemodified'
+        );
+        foreach ($handins as $handin) {
+            $cmid = $cmids[(int) $handin->assignment];
+            $attemptnumber = (int) $handin->attemptnumber;
+            $attempt = $cmid . ':' . $attemptnumber;
+            if (
+                (int) $handin->groupid !== $teams[$cmid]
+                || isset($settled[$attempt])
+                || (int) $handin->timemodified <= ($answered[$attempt] ?? 0)
+            ) {
+                continue;
+            }
+            $grade = $DB->get_record('assign_grades', [
+                'assignment' => (int) $handin->assignment,
+                'userid' => $userid,
+                'attemptnumber' => $attemptnumber,
+            ]);
+            self::build_and_store(
+                (object) ['id' => $cmid, 'course' => $courseid, 'instance' => (int) $handin->assignment],
+                $assigns[$cmid],
+                $userid,
+                $attemptnumber,
+                submission_status::SUBMITTED,
+                (int) $handin->timemodified,
+                1,
+                $teams[$cmid],
+                $grade ?: null,
+                null
+            );
+        }
     }
 
     /**

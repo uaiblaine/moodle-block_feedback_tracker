@@ -223,4 +223,29 @@ final class day_rule_resolver_test extends \advanced_testcase {
             'timecreated' => $now, 'timemodified' => $now,
         ]);
     }
+
+    /**
+     * A holiday or recess that does not pause the clock is an ordinary day of
+     * the week: on a paused weekend it stays paused, on a weekday it is worked.
+     *
+     * @return void
+     */
+    public function test_a_holiday_that_does_not_pause_follows_its_weekday(): void {
+        $this->resetAfterTest();
+        $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker')->seed_default_platform_calendar();
+        set_config('excludeholidays', '0', 'block_feedback_tracker');
+        set_config('excluderecesses', '0', 'block_feedback_tracker');
+        $gen = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        // Saturday and Monday, then Sunday and Tuesday.
+        $gen->create_calendar_day(20260516, 'holiday');
+        $gen->create_calendar_day(20260518, 'holiday');
+        $gen->create_calendar_day(20260517, 'recess');
+        $gen->create_calendar_day(20260519, 'recess');
+        day_rule_resolver::reset_memo();
+
+        $this->assertFalse(day_rule_resolver::for_date(20260516, 5)['is_active']);
+        $this->assertTrue(day_rule_resolver::for_date(20260518, 0)['is_active']);
+        $this->assertFalse(day_rule_resolver::for_date(20260517, 6)['is_active']);
+        $this->assertTrue(day_rule_resolver::for_date(20260519, 1)['is_active']);
+    }
 }

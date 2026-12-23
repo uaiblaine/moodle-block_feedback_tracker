@@ -32,5 +32,5 @@ Feature: Calendar editor accepts CSV bulk import
     Then I should see "Calendar day saved"
     And I should see "20260525"
     And I should see "Memorial Day"
-    When I click on "Delete" "link" in the "20260525" "table_row"
+    When I click on "Delete" "button" in the "20260525" "table_row"
     Then I should see "Calendar day removed"

@@ -162,6 +162,73 @@ final class prune_ledger_test extends \advanced_testcase {
     }
 
     /**
+     * One run clears a backlog longer than a batch, in every table it prunes.
+     *
+     * @return void
+     */
+    public function test_one_run_clears_more_than_a_batch(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('retention_active', 1, 'block_feedback_tracker');
+        set_config('retention_days', 100, 'block_feedback_tracker');
+        set_config('retention_batch_size', 2, 'block_feedback_tracker');
+        $generator = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $old = time() - 200 * DAYSECS;
+        for ($i = 1; $i <= 5; $i++) {
+            $generator->create_ledger_row(['userid' => $i, 'timesubmitted' => $old, 'timegraded' => $old + $i]);
+            $generator->create_ledger_row(['userid' => 10 + $i, 'timesubmitted' => $old, 'timedismissed' => $old + $i]);
+            $day = (int) userdate($old + $i * DAYSECS, '%Y%m%d');
+            $DB->insert_record('block_feedback_tracker_trend', (object) [
+                'courseid' => 1, 'groupid' => 0, 'day' => $day, 'numgraded' => 1, 'timemodified' => $old,
+            ]);
+            $DB->insert_record('block_feedback_tracker_site', (object) [
+                'day' => $day, 'numgraded' => 1, 'timemodified' => $old,
+            ]);
+        }
+        $kept = $generator->create_ledger_row(['userid' => 99, 'timesubmitted' => $old]);
+
+        (new prune_ledger())->execute();
+
+        $this->assertSame([$kept], array_map('intval', $DB->get_fieldset('block_feedback_tracker_sub', 'id')));
+        $this->assertSame(0, $DB->count_records('block_feedback_tracker_trend'));
+        $this->assertSame(0, $DB->count_records('block_feedback_tracker_site'));
+    }
+
+    /**
+     * A batch is the ceiling of one deletion, so a backlog of any size never reaches the database in one statement.
+     *
+     * @return void
+     */
+    public function test_a_deletion_never_exceeds_the_batch(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('retention_active', 1, 'block_feedback_tracker');
+        set_config('retention_days', 100, 'block_feedback_tracker');
+        $generator = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $old = time() - 200 * DAYSECS;
+
+        // Five rows in each table: one deletion each when a batch holds them all, three when it holds two.
+        $writes = [];
+        foreach ([10, 2] as $batch) {
+            set_config('retention_batch_size', $batch, 'block_feedback_tracker');
+            for ($i = 1; $i <= 5; $i++) {
+                $generator->create_ledger_row(['userid' => $i, 'timesubmitted' => $old, 'timedismissed' => $old + $i]);
+                $DB->insert_record('block_feedback_tracker_site', (object) [
+                    'day' => (int) userdate($old + $i * DAYSECS, '%Y%m%d'), 'numgraded' => 1, 'timemodified' => $old,
+                ]);
+            }
+            $before = $DB->perf_get_writes();
+            (new prune_ledger())->execute();
+            $writes[$batch] = $DB->perf_get_writes() - $before;
+            $this->assertSame(0, $DB->count_records('block_feedback_tracker_sub'), 'Control: all of them go.');
+            $this->assertSame(0, $DB->count_records('block_feedback_tracker_site'), 'Control: all of them go.');
+        }
+
+        // Two more deletions of ledger rows, each with its slots', and two more of the site's days.
+        $this->assertSame(6, $writes[2] - $writes[10]);
+    }
+
+    /**
      * A submission still awaiting feedback is outstanding work, and its age is
      * exactly the signal the plugin exists to surface. No age threshold may
      * reach it — deleting the oldest pending items would hide the worst of the
