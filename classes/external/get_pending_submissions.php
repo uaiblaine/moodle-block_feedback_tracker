@@ -49,6 +49,15 @@ class get_pending_submissions extends external_api {
     /** Maximum page size to discourage all-the-things queries. */
     public const MAX_PAGE_SIZE = submission_browser::MAX_PAGE_SIZE;
 
+    /** Description of a listed row's userid, in every service that lists submissions. */
+    public const USERID_DESC = 'Student id; 0 when the activity is marked anonymously and the viewer may not see identities';
+    /** Description of a listed row's blindid. */
+    public const BLINDID_DESC = 'Participant number of an anonymous student, which the grade link carries instead of '
+        . 'the id; 0 when the student is named, or when no number could be created';
+    /** Description of a listed row's studentname. */
+    public const STUDENTNAME_DESC = 'Student full name, or "Participant N" when the student is anonymous to the viewer; '
+        . 'plain text, not HTML-escaped';
+
     /**
      * Parameters.
      *
@@ -204,8 +213,9 @@ class get_pending_submissions extends external_api {
         return new external_single_structure([
             'submissionid'   => new external_value(PARAM_INT, ''),
             'cmid'           => new external_value(PARAM_INT, ''),
-            'userid'         => new external_value(PARAM_INT, ''),
-            'studentname'    => new external_value(PARAM_TEXT, 'Student full name as plain text, not HTML-escaped'),
+            'userid'         => new external_value(PARAM_INT, self::USERID_DESC),
+            'blindid'        => new external_value(PARAM_INT, self::BLINDID_DESC),
+            'studentname'    => new external_value(PARAM_TEXT, self::STUDENTNAME_DESC),
             'activityname'   => new external_value(PARAM_TEXT, 'Activity name as plain text, not HTML-escaped'),
             'groupid'        => new external_value(PARAM_INT, ''),
             'groupname'      => new external_value(PARAM_TEXT, 'Group name as plain text, not HTML-escaped; empty when ungrouped'),

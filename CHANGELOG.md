@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (version `2026100525`)
+- **Students stay anonymous under anonymous marking.** On an assignment with *Anonymous submissions* on and the
+  identities not revealed yet, the course report (to grade, graded and drafts), the group drill-down and the
+  dashboard's "Grade now" list showed real names to teachers whom the assignment itself shows "Participant N".
+  They now show the same "Participant N", and the web services behind them return no user id for those rows: a new
+  `blindid` field carries the participant number instead. A viewer who holds `mod/assign:viewblinddetails`, and
+  everybody once the identities are revealed, sees names as before.
+- A search by name no longer finds an anonymous row, and sorting by student places those rows after the named ones,
+  in the order of their numbers.
+- The grade link of an anonymous row opens the right student by participant number. `pages/open_grader.php` accepts
+  that number for its own assignment only, and refuses a user id from a viewer who may not see identities.
+
+### Fixed (version `2026100525`)
+- **"Last 30 days" figures no longer freeze when a class has nothing pending.** A course and group's summary was
+  recomputed only when something happened in it, so a finished class kept its last score, medians, compliance and
+  place in the peer comparison for ever. The hourly task now also queues every summary that still carries such
+  figures and has not been recomputed for a day, at most six drain runs' worth per hour, so the first pass over a
+  large site is spread. A class whose graded work has all left the window goes back to "no data" and is not queued
+  again. No database changes.
+
 ### Fixed (version `2026100524`)
 - Course, group and activity names and pause notes are plain text on a site that has switched off "Remove HTML tags
   from all activity names" (`formatstringstriptags`), where `format_string()` returns HTML even with escaping off:
