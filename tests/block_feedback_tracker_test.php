@@ -120,6 +120,27 @@ final class block_feedback_tracker_test extends \advanced_testcase {
     }
 
     /**
+     * The same key follows the groups whose names the viewer may read: the kept pages hold those names.
+     *
+     * @return void
+     */
+    public function test_a_hidden_name_changes_the_key_of_the_kept_pages(): void {
+        $this->resetAfterTest();
+        $plugin = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $course = $this->getDataGenerator()->create_course(['groupmode' => NOGROUPS]);
+        $this->getDataGenerator()->create_group([
+            'courseid' => $course->id,
+            'visibility' => GROUPS_VISIBILITY_NONE,
+            'participation' => 0,
+        ]);
+        $this->setUser($plugin->create_user_in_role((int) $course->id, 'teacher'));
+        $first = $this->scope_on($course);
+        $this->assertSame($first, $this->scope_on($course), 'Control: the same rights, the same key.');
+        $plugin->deny_capability('moodle/course:viewhiddengroups', \context_course::instance($course->id), 'teacher');
+        $this->assertNotSame($first, $this->scope_on($course));
+    }
+
+    /**
      * The stamp of the viewer's groups in the block's payload.
      *
      * @param \stdClass $course

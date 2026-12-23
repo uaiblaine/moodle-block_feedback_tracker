@@ -387,6 +387,7 @@ export default function DashboardView({initial}) {
                 sortKey=${sortKey}
                 sortOrder=${sortOrder}
                 onSort=${handleSort}
+                onOrder=${setSortOrder}
                 thresholds=${scoreThresholds}
                 goal=${config.sla_goal_hours}
                 config=${config} />

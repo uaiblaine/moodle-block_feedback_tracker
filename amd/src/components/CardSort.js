@@ -14,13 +14,14 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The report's sort as two native lists, for the card layout.
+ * A table's sort as two native lists, for the card layout.
  *
- * On a narrow screen the table's headers, which carry the sort buttons, are
- * clipped; the stylesheet shows this control there and only there. It drives
- * the same state as the headers.
+ * On a narrow screen the report's and the dashboard's tables become cards and
+ * their headers, which carry the sort buttons, are clipped; the stylesheet
+ * shows this control there and only there. It drives the same state as the
+ * headers.
  *
- * @module    block_feedback_tracker/components/ReportSort
+ * @module    block_feedback_tracker/components/CardSort
  * @copyright 2026 Anderson Blaine <anderson@blaine.com.br>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -30,22 +31,25 @@ import {html} from 'block_feedback_tracker/lib/preact';
 /**
  * @param {object} props
  * @param {Array} props.columns      The sortable columns, as {key, label}.
- * @param {string} props.sort        The current sort key; one that is no column is the default order.
+ * @param {string} props.sort        The current sort key.
  * @param {string} props.order       'asc' or 'desc'.
- * @param {Function} props.onSort    Called with a column key, or 'longestwait' for the default order.
+ * @param {string} [props.defaultkey] The key of an order that is no column's; offered as "Default order".
+ * @param {Function} props.onSort    Called with a column key or the default key.
  * @param {Function} props.onOrder   Called with 'asc' or 'desc'.
  * @param {object} props.i18n        Label bundle.
  * @returns {object} vnode
  */
-export default function ReportSort({columns, sort, order, onSort, onOrder, i18n}) {
+export default function CardSort({columns, sort, order, defaultkey = '', onSort, onOrder, i18n}) {
     const bycolumn = columns.some((column) => column.key === sort);
     return html`
-        <div class="bft-report-sort">
+        <div class="bft-card-sort">
             <label class="bft-filter-label">
                 <span>${i18n.block_sort_label || 'Sort by'}</span>
-                <select value=${bycolumn ? sort : 'longestwait'}
+                <select value=${bycolumn ? sort : defaultkey}
                         onChange=${(e) => onSort(e.target.value)}>
-                    <option value="longestwait">${i18n.block_sort_default || 'Default order'}</option>
+                    ${defaultkey && html`
+                        <option value=${defaultkey}>${i18n.block_sort_default || 'Default order'}</option>
+                    `}
                     ${columns.map((column) => html`
                         <option value=${column.key} key=${column.key}>${column.label}</option>
                     `)}
@@ -53,10 +57,10 @@ export default function ReportSort({columns, sort, order, onSort, onOrder, i18n}
             </label>
             ${bycolumn && html`
                 <label class="bft-filter-label">
-                    <span>${i18n.pendingreport_sort_order || 'Order'}</span>
+                    <span>${i18n.sort_order || 'Order'}</span>
                     <select value=${order} onChange=${(e) => onOrder(e.target.value)}>
-                        <option value="asc">${i18n.pendingreport_sort_asc || 'Ascending'}</option>
-                        <option value="desc">${i18n.pendingreport_sort_desc || 'Descending'}</option>
+                        <option value="asc">${i18n.sort_ascending || 'Ascending'}</option>
+                        <option value="desc">${i18n.sort_descending || 'Descending'}</option>
                     </select>
                 </label>
             `}
