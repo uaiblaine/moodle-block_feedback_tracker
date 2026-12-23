@@ -332,4 +332,35 @@ final class js_php_lockstep_test extends \advanced_testcase {
         $this->assertGreaterThan(100, $read);
         $this->assertSame([], $found);
     }
+
+    /**
+     * Where the report's table becomes cards its headers are clipped, so there,
+     * and only there, the sort lists show and the headers' buttons leave the
+     * tab order. Both read one list of columns, and every label ships.
+     *
+     * @return void
+     */
+    public function test_the_card_layout_can_be_sorted(): void {
+        $css = (string) file_get_contents(__DIR__ . '/../../styles.css');
+        $table = preg_quote(':where(.block-feedback-tracker) .bft-report-table', '/');
+        $this->assertSame(1, preg_match("/@media \(max-width: \d+px\) \{(?:(?!\n\}).)*?$table thead \{.*?\n\}/s", $css, $cards));
+        $hidden = "/\.bft-report-table thead \.bft-th-sortable-btn \{\s*visibility: hidden;/";
+        $this->assertMatchesRegularExpression($hidden, $cards[0]);
+        $this->assertMatchesRegularExpression('/\.bft-report-sort \{\s*display: flex;/', $cards[0]);
+        $wide = str_replace($cards[0], '', $css);
+        $this->assertDoesNotMatchRegularExpression($hidden, $wide);
+        $this->assertMatchesRegularExpression('/\.bft-report-sort \{\s*display: none;/', $wide);
+
+        $view = $this->amd_source('views/PendingReportView.js');
+        $this->assertStringContainsString('<${ReportSort} columns=${sortcolumns} sort=${serverSort} order=${sortOrder}', $view);
+        $this->assertStringContainsString('${sortcolumns.map((column) =>', $view);
+        $this->assertStringContainsString('aria-label=${label}', $view, 'The header is named without its button.');
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        preg_match_all('/\bi18n\.([a-z0-9_]+)/', $this->amd_source('components/ReportSort.js'), $reads);
+        $this->assertCount(5, $reads[1], 'Precondition: the control\'s reads were found.');
+        $shipped = array_merge(bootstrap::i18n_bundle(), bootstrap::pending_report_i18n());
+        $this->assertSame([], array_values(array_diff($reads[1], array_keys($shipped))));
+    }
 }

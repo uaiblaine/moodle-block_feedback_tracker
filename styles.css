@@ -1025,6 +1025,11 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
  * scrolling wrapper would clip the popovers its rows open.
  * ------------------------------------------------------------------------ */
 
+/* The report's sort lists: shown below, where the headers are clipped. */
+:where(.block-feedback-tracker) .bft-report-sort {
+    display: none;
+}
+
 @media (max-width: 880px) {
     /* Report tables (pending / graded / drafts) reflow into stacked cards,
      * mirroring the dashboard courses table. The native <table> keeps its
@@ -1055,6 +1060,16 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
         clip: rect(0 0 0 0);
         white-space: nowrap;
         border: 0;
+    }
+    /* The clipped headers' buttons leave the tab order; the header cell is
+     * named by its own aria-label, and .bft-report-sort sorts instead. */
+    :where(.block-feedback-tracker) .bft-report-table thead .bft-th-sortable-btn {
+        visibility: hidden;
+    }
+    :where(.block-feedback-tracker) .bft-report-sort {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 0.75rem;
     }
     :where(.block-feedback-tracker) .bft-report-row {
         display: block;

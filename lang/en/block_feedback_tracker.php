@@ -98,7 +98,7 @@ When to use it:
 
 **Example:** with 1 January 2026, a course that ended on 15 December 2025 is listed and one that ends on 30 January 2026 is not.
 
-When you also use "Started before" or "No end date set", a course is listed if it matches any of them.';
+When you also use "Started before" or "No end date set", a course is listed if it matches any of them. "Category" and "Hidden courses only" then narrow that list.';
 $string['bulk_filter_hiddenonly'] = 'Hidden courses only';
 $string['bulk_filter_hiddenonly_help'] = 'Leaves out of the list every course that students can see.
 
@@ -115,14 +115,16 @@ $string['bulk_filter_noenddate'] = 'No end date set';
 $string['bulk_filter_noenddate_help'] = 'Adds to the list the courses that have no end date.
 
 - **Ticked**: every course without an end date is listed, together with the ones the two dates find.
-- **Not ticked**: a course without an end date is listed only if it matches another question.
+- **Not ticked**: this question adds nothing. When a date is filled in, a course without an end date is listed only if "Started before" finds it.
 
 When to use each one:
 
 - You want to look through every course without an end date: ticked.
-- You want only the old ones among them: not ticked, and use "Started before".
+- You want only old courses: not ticked, and use "Started before". It also lists old courses that have an end date.
 
-**Example:** ticked, with "Ended before" set to 1 January 2026, it lists the courses that ended before that day and all the courses without an end date, even those still running.';
+**Example:** ticked, with "Ended before" set to 1 January 2026, it lists the courses that ended before that day and all the courses without an end date, even those still running.
+
+"Category" and "Hidden courses only" then narrow the whole list: a course must match them too.';
 $string['bulk_filter_required'] = 'Answer at least one filter question.';
 $string['bulk_filter_startedbefore'] = 'Started before';
 $string['bulk_filter_startedbefore_help'] = 'Lists the courses whose start date is earlier than this date, whether they have ended or not.
@@ -134,7 +136,7 @@ When to use it:
 
 **Example:** with 1 January 2024, a course that started on 5 February 2023 is listed even if it has no end date.
 
-When you also use "Ended before" or "No end date set", a course is listed if it matches any of them.';
+When you also use "Ended before" or "No end date set", a course is listed if it matches any of them. "Category" and "Hidden courses only" then narrow that list.';
 $string['bulk_hidden'] = 'Hidden';
 $string['bulk_intro'] = 'Remove the Feedback Flow block from courses that are over. Removing the block stops the course being measured; whether its measured history is then discarded depends on the removal-cleanup setting. Answer at least one filter question — this tool does not offer the whole site by default.';
 $string['bulk_loadmore'] = 'Load 25 more';
@@ -398,6 +400,9 @@ $string['pendingreport_row_paused_graded_tip_days'] = 'Grading occurred during a
 $string['pendingreport_row_paused_tip'] = 'Wait crossed a paused period (weekend / holiday). Score reflects only business-time.';
 $string['pendingreport_row_paused_tip_days'] = 'Wait crossed a paused period (weekend / holiday). Score reflects only business days.';
 $string['pendingreport_search_placeholder'] = 'Search by name…';
+$string['pendingreport_sort_asc'] = 'Ascending';
+$string['pendingreport_sort_desc'] = 'Descending';
+$string['pendingreport_sort_order'] = 'Order';
 $string['pendingreport_stale_rows'] = 'The rows below are from the previous filter.';
 $string['pendingreport_subline_classes'] = '{$a->total} submissions awaiting feedback across {$a->groups} classes';
 $string['pendingreport_subline_graded'] = '{$a} graded';
@@ -525,13 +530,13 @@ $string['settings_recompute_batch_size_desc'] = 'Rollups (one per course and gro
 $string['settings_reconcile_active'] = 'Reconcile the measurements regularly';
 $string['settings_reconcile_active_desc'] = 'Every 2 hours, looks for what changed in Moodle without this plugin being told and corrects the measurements: another attempt allowed, grades typed in the gradebook, a course reset, an unenrolment, changed dates.
 
-- **Yes** (the default): the figures catch up by themselves.
-- **No**: those changes do not reach the figures.
+- **Ticked** (the default): the figures catch up by themselves.
+- **Not ticked**: those changes do not reach the figures.
 
 When to use each one:
 
-- Normal use: **Yes**.
-- The site is slow and you want to know whether this task is the cause: **No**, for a short time only.';
+- Normal use: ticked.
+- The site is slow and you want to know whether this task is the cause: not ticked, for a short time only.';
 $string['settings_reconcile_batch_size'] = 'Reconciliation batch size';
 $string['settings_reconcile_batch_size_desc'] = 'How many records the reconciliation checks in one query. The default is 1000 and the maximum is 10000. A larger number makes each query heavier; a smaller one makes more queries.
 
@@ -548,22 +553,22 @@ $string['settings_release_stops_clock_desc'] = 'Only affects activities that use
 $string['settings_removal_cleanup_active'] = 'Discard a course\'s data when the block is removed';
 $string['settings_removal_cleanup_active_desc'] = 'What happens to a course\'s measured history after the block is removed from the course.
 
-- **No** (the default): the course is no longer measured and its history stays.
-- **Yes**: the history is deleted when the time in "Grace period before discarding" is over.
+- **Not ticked** (the default): the course is no longer measured and its history stays.
+- **Ticked**: the history is deleted when the time in "Grace period before discarding" is over.
 
 When to use each one:
 
-- You may put the block back later, or want to keep the old figures: **No**.
-- Your data policy says that figures nobody follows any more must go: **Yes**.
+- You may put the block back later, or want to keep the old figures: not ticked.
+- Your data policy says that figures nobody follows any more must go: ticked.
 
-Going back to "No" during the grace period keeps the history that was waiting to be deleted. A deleted history comes back only from a course backup made with "Measurements in course backups" set to "Include the measurements".';
+Unticking it during the grace period keeps the history that was waiting to be deleted. A deleted history comes back only from a course backup made with "Measurements in course backups" set to "Include the measurements".';
 $string['settings_removal_grace_follow_recyclebin'] = 'Follow the site\'s recycle-bin retention';
 $string['settings_removal_grace_follow_recyclebin_desc'] = 'Keeps the history of a removed block for at least as long as the site\'s recycle bin keeps what is deleted.
 
-- **Yes** (the default): the longest time set for the course and category recycle bins is used when it is longer than "Grace period before discarding".
-- **No**: only the grace period counts.
+- **Ticked** (the default): the longest time set for the course and category recycle bins is used when it is longer than "Grace period before discarding".
+- **Not ticked**: only the grace period counts.
 
-**Example:** with a grace period of 7 days and a recycle bin that keeps courses for 30 days, "Yes" keeps the history for 30 days and "No" for 7.
+**Example:** with a grace period of 7 days and a recycle bin that keeps courses for 30 days, the history is kept for 30 days when this is ticked and for 7 when it is not.
 
 A recycle bin that never empties is not taken into account.';
 $string['settings_removal_grace_seconds'] = 'Grace period before discarding';
@@ -571,7 +576,7 @@ $string['settings_removal_grace_seconds_desc'] = 'How long a course\'s measured 
 
 **Example:** with 7 days, a block removed by mistake on a Monday can be put back until the next Monday.
 
-Restoring or importing a course takes the block out and puts it back, so a very short time puts that history at risk. This has no effect while "Discard a course\'s data when the block is removed" is off.';
+Restoring or importing a course takes the block out and puts it back, so a very short time puts that history at risk. This has no effect while "Discard a course\'s data when the block is removed" is not ticked.';
 $string['settings_retention_active'] = 'Discard measured history past its retention window';
 $string['settings_retention_active_desc'] = 'Deletes closed measurements older than the retention window, with the daily series. Off by default because it deletes data; pending submissions are never deleted. Turn it on when your data policy limits how long this history is kept. It also limits the Graded tab and the site benchmarks to the window, and it does not reduce the reconciliation load.';
 $string['settings_retention_batch_size'] = 'Retention batch size';
@@ -618,7 +623,9 @@ $string['settings_weekendmask_desc'] = 'The days of the week on which waiting ti
 
 **Example:** Saturday and Sunday are 32 + 64 = 96, the default. Friday and Saturday are 16 + 32 = 48. Sunday alone is 64.
 
-With 0, Saturday and Sunday are used. To count time on every day of the week, turn off "Exclude weekends" instead; this number then has no effect.';
+With 0, Saturday and Sunday are used. While "Exclude weekends" is not ticked, this number has no effect.
+
+A day that is not a weekend day counts only the hours it has in the calendar editor, and a new site has hours from Monday to Friday only. To count time on a Saturday or a Sunday, give that day its hours there too, or untick "Enable business hours (team active window)".';
 $string['settings_weight_compliance'] = 'Weight: within target';
 $string['settings_weight_compliance_desc'] = 'How much weight the share of the last 30 days\' graded submissions returned within the target time carries (default 0.40).';
 $string['settings_weight_critical'] = 'Weight: priority';
