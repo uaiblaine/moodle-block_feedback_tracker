@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (version `2026100527`)
+- **The session key left the grade links.** A link that has to clear saved grader filters first carried the key in its
+  address, where it stayed in the browser's history and in the server's log. It now posts the key, and
+  `pages/open_grader.php` clears filters for a post only. Opening in a new tab with the keyboard or the middle button
+  works as before. The browser's own "open in a new tab" menu entry opens the grader without clearing anything.
+- **A hidden group is named by its number** ("Group #42") to a viewer who may not see hidden groups in that course
+  (`moodle/course:viewhiddengroups`), as core leaves it out of the participants page. This covers the block, the
+  course report, the drill-down, "Grade now" and the insights, and the order by class. Its figures and rows stay.
+  Teachers and managers hold the capability by default and see no change.
+
+### Changed (version `2026100527`)
+- The settings texts for the weekend, the target in days, the reconciliation and the removal of the block say in plain
+  words what each choice does, with an example, and so does the help of the bulk removal filters.
+- The report's table turns into cards up to tablet width (880 px instead of 640), where its eight columns did not fit.
+- The Portuguese texts use one word for each person (estudante, avaliador) and no developer English.
+
+### Fixed (version `2026100527`)
+- `pages/open_grader.php` opened without a session key stopped with a missing-parameter error; it opens the grader.
+- The scoring section said the weights are normalised on save. They are rescaled when a score is calculated.
+
+### Removed (version `2026100527`)
+- The *Show perceived (wall-clock) time* setting: nothing read it. The upgrade removes its stored value.
+
+No database changes.
+
 ### Security (version `2026100526`)
 - **An activity closed to a teacher is left out of that teacher's lists.** The course report, the drill-down, the
   dashboard's "Grade now" list and the pause timeline checked the course only, so a teacher whose permission to open or

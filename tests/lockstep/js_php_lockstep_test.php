@@ -277,4 +277,59 @@ final class js_php_lockstep_test extends \advanced_testcase {
         $list = \block_feedback_tracker\external\get_grader_priority_list::execute_returns();
         $this->assertArrayHasKey('blindid', $list->keys['submissions']->content->keys);
     }
+
+    /**
+     * A grade link that needs the gate posts the session key to
+     * pages/open_grader.php: its address names the activity and the student
+     * only, and every surface that draws one uses the component that posts.
+     *
+     * @return void
+     */
+    public function test_a_gated_grade_link_posts_the_session_key(): void {
+        $js = $this->amd_source('lib/grader.js');
+        $this->assertMatchesRegularExpression("/form\.method = 'post'/", $js);
+        $this->assertMatchesRegularExpression("/key\.name = 'sesskey'/", $js);
+        $link = $this->amd_source('components/GradeLink.js');
+        $this->assertMatchesRegularExpression('/onClick=\$\{postToGate\}\s+onAuxClick=\$\{postToGate\}/', $link);
+        $this->assertStringContainsString('if (!needsGate(row, config)) {', $link, 'A direct link is a plain one.');
+
+        $root = __DIR__ . '/../../amd/src';
+        $builders = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root)) as $file) {
+            if ($file->getExtension() === 'js' && str_contains(file_get_contents($file->getPathname()), 'graderUrl')) {
+                $builders[] = $file->getFilename();
+            }
+        }
+        sort($builders);
+        $this->assertSame(['GradeLink.js', 'grader.js'], $builders);
+    }
+
+    /**
+     * No address the plugin builds carries the session key: it would stay in
+     * the browser's history, in a copied link and in the server's log.
+     *
+     * @return void
+     */
+    public function test_no_address_carries_the_session_key(): void {
+        $pattern = '/[?&](amp;)?sesskey=|moodle_url\([^;]*sesskey/';
+        $this->assertSame(1, preg_match($pattern, "query + '&sesskey=' + key"), 'Control: a script.');
+        $this->assertSame(1, preg_match($pattern, "new moodle_url('/x', ['sesskey' => sesskey()])"), 'Control: a page.');
+
+        $root = realpath(__DIR__ . '/../..');
+        $found = [];
+        $read = 0;
+        foreach (['amd/src', 'classes', 'pages', 'templates'] as $dir) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$root/$dir")) as $file) {
+                if (!in_array($file->getExtension(), ['js', 'php', 'mustache'], true)) {
+                    continue;
+                }
+                $read++;
+                if (preg_match($pattern, file_get_contents($file->getPathname()))) {
+                    $found[] = substr($file->getPathname(), strlen($root) + 1);
+                }
+            }
+        }
+        $this->assertGreaterThan(100, $read);
+        $this->assertSame([], $found);
+    }
 }
