@@ -243,9 +243,8 @@ export const formatDateTime = (timestamp) =>
     });
 
 /**
- * A calendar day given as a YYYYMMDD integer, with its weekday, in the page's
- * locale, e.g. "Thu, 24/09/2026". Returns the em-dash for anything that is not
- * a real date.
+ * Format a calendar day given as a YYYYMMDD integer, or return the em-dash for
+ * anything that is not a real date.
  *
  * The value names a day that the server already resolved in the plugin's
  * calendar time zone (the day keys of {block_feedback_tracker_site}), not an
@@ -254,9 +253,11 @@ export const formatDateTime = (timestamp) =>
  * day to anyone far enough from UTC.
  *
  * @param {number|string|null|undefined} ymd  e.g. 20260924.
+ * @param {string} key      Cache key naming the options.
+ * @param {object} options  Intl.DateTimeFormat options.
  * @returns {string}
  */
-export const formatYmd = (ymd) => {
+const formatCalendarDay = (ymd, key, options) => {
     const n = Math.trunc(Number(ymd));
     if (!Number.isFinite(n) || n < 10000101 || n > 99991231) {
         return EMPTY;
@@ -269,9 +270,28 @@ export const formatYmd = (ymd) => {
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
         return EMPTY;
     }
-    return dateFormatter('ymd', {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'}, 'UTC')
-        .format(date);
+    return dateFormatter(key, options, 'UTC').format(date);
 };
+
+/**
+ * A YYYYMMDD calendar day with its weekday, in the page's locale, e.g.
+ * "Thu, 24/09/2026".
+ *
+ * @param {number|string|null|undefined} ymd  e.g. 20260924.
+ * @returns {string}
+ */
+export const formatYmd = (ymd) =>
+    formatCalendarDay(ymd, 'ymd', {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'});
+
+/**
+ * Day and month of a YYYYMMDD calendar day in the page's locale, e.g. "24/09"
+ * or "09/24".
+ *
+ * @param {number|string|null|undefined} ymd  e.g. 20260924.
+ * @returns {string}
+ */
+export const formatYmdDayMonth = (ymd) =>
+    formatCalendarDay(ymd, 'ymddaymonth', {day: '2-digit', month: '2-digit'});
 
 /**
  * Day and month of a Unix timestamp in the page's locale and the user's time

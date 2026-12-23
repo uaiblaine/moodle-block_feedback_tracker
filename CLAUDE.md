@@ -121,6 +121,7 @@ classes/
                              formatting (numfmt), bulk-removal rows
     payload/                 responsiveness_payload (block + WS share this)
     score/                   responsiveness_calculator (5-term formula) + peer_stats
+                             + course_score (the one mean of the group scores)
     sla/                     Ledger, rollup, observer, course_access gate
 cli/                         reset / recompute_all / recompute_one / backfill_* /
                              dismiss_legacy_pending maintenance scripts
@@ -679,6 +680,15 @@ background walk up to 100,000 rows. Judge a handler by those counts, not by
 how many loops or queries its source contains: a loop over one person's
 attempts or over a course's groups is within the contract.
 
+## What a calendar change recalculates (`local/sla/graded_recomputer.php`)
+
+A new `calver` makes the hourly task measure again every pending row and the
+answered rows inside `rollup_service::window_days()` (owner decision,
+2026-12-23), then the stored daily figures of those days. Older answers keep
+their hours: no headline reads them, and the calendar rows they were measured
+with may be purged. A new measure of an answered row goes in
+`submission_ledger::measure_again()` too, or a calendar change leaves it behind.
+
 ## Reconciliation sweeps (`classes/task/reconcile_ledger.php`)
 
 Every sweep goes through `walk()`: a cheap **window** query fetches up to
@@ -813,6 +823,16 @@ identities are revealed.
   `get_uniqueid_for_user()` writes `$SESSION->activegroup`, which a service
   declared `readonlysession` must not, and numbers the whole class.
 - Groups stay visible, because core shows them under anonymous marking.
+
+## Refused activities (`local/grading/activity_access.php`)
+
+The plugin's capabilities are per course. A list of submissions, and anything
+that opens one, also leaves out the activities `activity_access` says are
+refused to the viewer, before it counts (owner decision, 2026-12-23: only an
+explicit refusal, what the course gives and the activity takes, or a hidden
+activity). Whoever lacks `mod/assign:grade` in the course is refused nothing.
+The block's and the dashboard's totals come from the class rollup and still
+count those submissions; the README says so.
 
 ## Submission-status scope (submitted-only)
 
@@ -1005,6 +1025,9 @@ without one.
   `local\sla\group_access::visible_group_ids()` — `null` = unrestricted, `[]` =
   nothing visible (short-circuit), `int[]` = whitelist that **never** includes
   groupid 0 ("ungrouped" is unrestricted-only). Don't reimplement.
+- A cached answer built from what a viewer may see carries that in its key
+  (`dashboard_scope::digest()`, or the visible groups), or it outlives a lost
+  course or group.
 
 ## Capability checks
 

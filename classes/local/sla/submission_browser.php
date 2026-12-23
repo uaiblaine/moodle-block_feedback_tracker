@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\sla;
 
+use block_feedback_tracker\local\grading\activity_access;
 use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\grading\grader_filters;
 use block_feedback_tracker\local\plaintext;
@@ -144,7 +145,8 @@ class submission_browser {
      *
      * Callers (web services) are responsible for context validation and the
      * viewresponsiveness capability check before invoking this. Group-level
-     * visibility (separate groups / accessallgroups) is applied here.
+     * visibility (separate groups / accessallgroups) is applied here, and so is
+     * the refusal of single activities ({@see activity_access}).
      *
      * @param int $courseid Course id.
      * @param int $userid   Viewing user (for group visibility scoping).
@@ -180,6 +182,9 @@ class submission_browser {
         // The activities whose students this viewer may not identify; asked before the search and the order read a name.
         $hidden = anonymity::hidden_in_course($courseid, $userid);
 
+        // Left out before anything is counted, so the counts and the total describe the rows the viewer can page through.
+        $refused = activity_access::refused_in_courses([$courseid], $userid);
+
         // Shared FROM + JOINs. The assign join lets the activity name be both
         // searched and selected directly; groups is LEFT so the ungrouped
         // bucket (groupid 0) still returns rows.
@@ -198,7 +203,8 @@ class submission_browser {
             $visibleids,
             $groupid,
             $search,
-            $hidden
+            $hidden,
+            $refused
         );
 
         // Distribution counts over the base set (band/bucket filter excluded).
@@ -450,6 +456,7 @@ class submission_browser {
      * @param string $search Free-text needle over student + activity name.
      * @param array $hidden Activities whose students the viewer may not identify; the needle meets only
      *                      the activity name of their rows, or a match would tell whose they are.
+     * @param array $refused Course module ids to leave out, from {@see activity_access}.
      * @return array{0:string, 1:array<string, mixed>}
      */
     private static function base_where(
@@ -458,12 +465,18 @@ class submission_browser {
         ?array $visibleids,
         int $groupid,
         string $search,
-        array $hidden
+        array $hidden,
+        array $refused
     ): array {
         global $DB;
 
         $where = 'sub.courseid = :courseid';
         $params = ['courseid' => $courseid];
+        if ($refused) {
+            [$refusedsql, $refusedparams] = $DB->get_in_or_equal($refused, SQL_PARAMS_NAMED, 'refused', false);
+            $where .= " AND sub.cmid $refusedsql";
+            $params += $refusedparams;
+        }
 
         /* Open work (pending, draft) is gated on the live state of the attempt:
          * `islatest` mirrors assign_submission.latest, on which core gates its

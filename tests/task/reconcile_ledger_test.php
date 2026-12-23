@@ -569,7 +569,7 @@ final class reconcile_ledger_test extends \advanced_testcase {
      * `reconcile_active` is a default-ON checkbox, so core stores the off state
      * as the string '0'; a `?: 1` read would turn that back on.
      *
-     * The control matters more than the assertion here: six of the eight
+     * The control matters more than the assertion here: six of the nine
      * sweeps queue adhoc tasks instead of writing ledger rows, so "no ledger
      * rows appeared" would pass whether the guard fires or not. The control
      * proves the sweeps were queueing before the setting was touched.
@@ -843,7 +843,7 @@ final class reconcile_ledger_test extends \advanced_testcase {
      * Every tick records what it cost, including the ones that repair nothing.
      *
      * Without the audit row the only visible cost would be the cron duration
-     * of a task that runs eight sweeps. The converged tick matters most: eight
+     * of a task that runs nine sweeps. The converged tick matters most: nine
      * diffs that find nothing are the task's steady-state cost, the baseline
      * any optimisation has to be measured against.
      *
@@ -1019,7 +1019,7 @@ final class reconcile_ledger_test extends \advanced_testcase {
             $details['order'][0],
             'The registry lists latest straight after gradebook, so that is where this tick starts.'
         );
-        $this->assertCount(8, $details['order'], 'Rotation reorders the registry; it never shrinks it.');
+        $this->assertCount(9, $details['order'], 'Rotation reorders the registry; it never shrinks it.');
         $this->assertSame(
             'gradebook',
             get_config('block_feedback_tracker', 'reconcile_last_sweep'),
@@ -1061,7 +1061,7 @@ final class reconcile_ledger_test extends \advanced_testcase {
             true
         );
         $this->assertTrue($details['timecapped'], 'Control: the cap is what stopped this tick.');
-        $this->assertCount(8, $details['skipped'], 'Every sweep was skipped, and every one is named.');
+        $this->assertCount(9, $details['skipped'], 'Every sweep was skipped, and every one is named.');
         $this->assertSame('participant', $details['skipped'][0], 'Skipped is sliced from the rotated order.');
     }
 
@@ -1762,5 +1762,66 @@ final class reconcile_ledger_test extends \advanced_testcase {
             ]);
         }
         academic_time::reset_memos();
+    }
+
+    /**
+     * Written feedback given in the gradebook with no grade is a response, so
+     * the sweep finds it, once; an override that holds neither is not one.
+     *
+     * @return void
+     */
+    public function test_gradebook_feedback_without_a_grade_is_found(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        [$cm, $student, $assign, $course] = $this->build_environment();
+        $empty = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $itemid = $DB->get_field('grade_items', 'id', ['itemmodule' => 'assign', 'iteminstance' => $assign->id], MUST_EXIST);
+        $responded = time() - 2 * DAYSECS;
+        foreach ([[$student, 'Well argued.'], [$empty, '']] as [$user, $feedback]) {
+            $this->insert_submission((int) $assign->id, (int) $user->id, time() - 4 * DAYSECS, 0);
+            submission_ledger::upsert_for_cm_user_attempt((int) $cm->id, (int) $user->id, 0);
+            $DB->insert_record('grade_grades', (object) [
+                'itemid' => $itemid,
+                'userid' => $user->id,
+                'finalgrade' => null,
+                'feedback' => $feedback,
+                'overridden' => $responded,
+                'hidden' => 0,
+            ]);
+        }
+
+        $this->run_reconciler();
+
+        $closed = $DB->get_records_menu('block_feedback_tracker_sub', ['cmid' => $cm->id], '', 'userid, timeclosed');
+        $this->assertSame($responded, (int) $closed[$student->id]);
+        $this->assertNull($closed[$empty->id]);
+        (new reconcile_ledger())->execute();
+        $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'block_feedback_tracker']));
+    }
+
+    /**
+     * A tick visits every tracked course its time allows, not a fixed number:
+     * a site with hundreds of them would otherwise keep departed students in
+     * its totals for days.
+     *
+     * @return void
+     */
+    public function test_the_departed_sweep_visits_as_many_courses_as_its_time_allows(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $courseids = range(97001, 97040);
+        foreach ($courseids as $courseid) {
+            $this->generator()->create_ledger_row(['courseid' => $courseid, 'userid' => 4242]);
+        }
+        $task = new reconcile_ledger();
+        $sweep = new \ReflectionMethod($task, 'sweep_departed_participants');
+        $deadline = new \ReflectionProperty($task, 'sweepdeadline');
+
+        $deadline->setValue($task, time() - 1);
+        $this->assertSame(0, $sweep->invoke($task, $courseids, 100, 'participant'), 'Control: no time, no course.');
+        $deadline->setValue($task, time() + 60);
+        $this->assertSame(40, $sweep->invoke($task, $courseids, 100, 'participant'));
+        $this->assertSame(0, $DB->count_records('block_feedback_tracker_sub'));
     }
 }

@@ -444,7 +444,7 @@ Plugin today: `observer.php:62-69` reads `userid = 0` off the group row and call
 
 **G5 — ungrouped member, `preventsubmissionnotingroup = 0`.** `get_submission_group()` returns false when the user is in zero or 2+ groups (`:3407-3424`), so `$groupid` stays 0 and the row is stored `userid = 0, groupid = 0` — the *default group*, indistinguishable from G1's phantom. **FALSE-POSITIVE-pending. FIX-8.**
 
-**G6 — member changes group after submitting.** `group_member_added/removed` are registered → `reattribute_user()`. **OK.**
+**G6 — member changes group after submitting.** `group_member_added/removed` are registered → `reattribute_user()` for the reporting group and `follow_team()` for the team: the open row of the old team goes and the new team's hand-in gets one. The reconciler's `teamdrift` sweep covers a team that changed with no membership event. **OK.**
 
 **G7 — team attempt reopened.** `add_attempt()` team branch (`:9101-9113`), no event. **MISSED-no-event. FIX-9.**
 
@@ -926,7 +926,7 @@ Not worth registering: `\assignfeedback_file\event\feedback_downloaded` (5.1+ on
 
 ### Status of phase 6 as built (2026-08-03)
 
-**6.11 — shipped**, as `observer::enrolment_changed`, with two deviations from the row above. Only `user_enrolment_deleted` is registered; `user_enrolment_updated` is not, so suspension (H2) still reaches the ledger only through R5's one-course-per-tick sweep, and the two enrolment states therefore have very different latencies. And "delete that user's ledger rows" is conditional: a user may hold several enrolments in one course, so the deletion runs only when this was the last one. Core has already decided that and ships the answer as `lastenrol` in `other['userenrolment']` (set in `unenrol_user()` immediately before the event); re-deriving it with `get_enrolled_sql()` would materialise the whole enrolled set to settle a one-row question, once per event, and a bulk unenrolment fires one event per student.
+**6.11 — shipped**, as `observer::enrolment_changed`, with two deviations from the row above. Only `user_enrolment_deleted` is registered; `user_enrolment_updated` is not, so suspension (H2) still reaches the ledger only through R5's two-hourly sweep, and the two enrolment states therefore have very different latencies. And "delete that user's ledger rows" is conditional: a user may hold several enrolments in one course, so the deletion runs only when this was the last one. Core has already decided that and ships the answer as `lastenrol` in `other['userenrolment']` (set in `unenrol_user()` immediately before the event); re-deriving it with `get_enrolled_sql()` would materialise the whole enrolled set to settle a one-row question, once per event, and a bulk unenrolment fires one event per student.
 
 **6.12 — shipped**, as `observer::user_deleted`, reading `objectid` (core only guarantees `relateduserid` with a `debugging()` fallback). Backed by a new `idx_user` index: no existing index led with `userid`, so the deletion was a full table scan. It deliberately leaves `allocmarkerid` pointing at the deleted account — see the open item below.
 

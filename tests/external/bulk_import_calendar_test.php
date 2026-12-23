@@ -128,4 +128,58 @@ CSV;
         $this->expectException(\required_capability_exception::class);
         bulk_import_calendar::execute("daydate,daytype\n20260601,holiday\n");
     }
+
+    /**
+     * A line the database refuses is reported, and the lines saved around it are still announced: the figures
+     * are measured again only when the event fires.
+     *
+     * The refusal is real. The day is written first and its read answered with nothing, as when somebody saves
+     * the same day meanwhile, so the insert meets the unique index.
+     *
+     * @return void
+     */
+    public function test_saved_lines_are_announced_when_a_later_one_fails(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker')
+            ->create_calendar_day(20260404, 'recess', 'Theirs');
+
+        $real = $DB;
+        $copy = $this->getMockBuilder(get_class($real))
+            ->disableOriginalConstructor()
+            ->onlyMethods(['get_record', 'dispose'])
+            ->getMock();
+        for ($class = new \ReflectionClass($real); $class !== false; $class = $class->getParentClass()) {
+            foreach ($class->getProperties() as $property) {
+                if (!$property->isStatic() && $property->isInitialized($real)) {
+                    $property->setValue($copy, $property->getValue($real));
+                }
+            }
+        }
+        $copy->method('get_record')->willReturnCallback(
+            static fn(...$args) => $args[0] === 'block_feedback_tracker_cday' ? false : $real->get_record(...$args)
+        );
+        $sink = $this->redirectEvents();
+        $DB = $copy;
+        try {
+            $result = bulk_import_calendar::execute("2026-04-03, holiday\n2026-04-04, holiday\n2026-04-05, holiday");
+        } finally {
+            $DB = $real;
+        }
+
+        $this->assertSame(2, $result['saved']);
+        $this->assertSame([2], array_column($result['errors'], 'line'));
+        $this->assertSame(
+            'recess',
+            $DB->get_field('block_feedback_tracker_cday', 'daytype', ['daydate' => 20260404])
+        );
+        $saved = array_filter(
+            $sink->get_events(),
+            static fn($event) => $event instanceof \block_feedback_tracker\event\cal_day_updated
+        );
+        $this->assertCount(1, $saved);
+        $this->assertSame(2, reset($saved)->other['saved']);
+    }
 }

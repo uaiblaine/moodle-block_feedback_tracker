@@ -33,6 +33,7 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use block_feedback_tracker\local\calendar\day_counter;
+use block_feedback_tracker\local\grading\activity_access;
 use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\grading\grader_filters;
 
@@ -130,6 +131,13 @@ class get_grader_priority_list extends external_api {
             . ' AND sub.islatest = 1 AND sub.iscurrent = 1'
             . ' AND ' . $viswhere;
         $sqlparams['substatus'] = \block_feedback_tracker\local\sla\submission_status::SUBMITTED;
+        // A null scope sees the whole site, and nothing is refused to it.
+        $refused = $scope === null ? [] : activity_access::refused_in_courses($scope, $userid);
+        if ($refused) {
+            [$refusedsql, $refusedparams] = $DB->get_in_or_equal($refused, SQL_PARAMS_NAMED, 'refused', false);
+            $where .= " AND sub.cmid $refusedsql";
+            $sqlparams += $refusedparams;
+        }
         /* Marker allocation: decided in the SQL so the LIMIT below takes the top N of
          * the viewer's own queue. */
         [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\allocation_scope::pending_for_viewer_sql(
