@@ -54,6 +54,18 @@ final class hidden_group_names_test extends \advanced_testcase {
     /** @var string The name of the group everybody sees. */
     private const OPEN = 'Beta circle';
 
+    /** @var array The files that read group records and name none, with what they read. */
+    private const NAMELESS = [
+        'classes/external/save_pause_window.php' => 'The course of the group a pause is saved for.',
+        'classes/local/calendar/observer.php' => 'The course of the group a pause was saved for.',
+        'classes/local/calendar/pause_lookup.php' => 'Which pauses belong to groups of a course.',
+        'classes/local/calendar/paused_aggregator.php' => 'Which pauses belong to groups of a course.',
+        'classes/local/grading/grader_filters.php' => 'The id of a group the viewer and the student share.',
+        'classes/local/sla/group_resolver.php' => 'The id of the group a submission is counted under.',
+        'classes/local/sla/submission_ledger.php' => 'The id of the team a submission belongs to.',
+        'classes/task/reconcile_ledger.php' => 'The ids of the teams students are in now.',
+    ];
+
     /** @var \stdClass The tracked course. */
     private \stdClass $course;
 
@@ -221,5 +233,46 @@ final class hidden_group_names_test extends \advanced_testcase {
 
         $this->may_see_hidden_groups(true);
         $this->assertSame([$this->groups['hidden'], $this->groups['open']], $order(), 'Control: the name counts.');
+    }
+
+    /**
+     * Every file that reads group records asks which names the viewer may
+     * read, or names no group. The files come from the tree, so a new reader
+     * is asked for its answer.
+     *
+     * @return void
+     */
+    public function test_every_reader_of_groups_asks_for_the_names(): void {
+        $reads = '/\{groups\}|->\w+\(\s*\'groups\'|\bgroups_(get_(all_groups|group|group_name|group_by_name'
+            . '|activity_allowed_groups|user_groups|course_data)|print_\w+|list_to_menu)\(/';
+        $this->assertSame(1, preg_match($reads, '$DB->get_record(\'groups\', [])'), 'Control: a record read.');
+        $this->assertSame(1, preg_match($reads, 'groups_get_group_name(7)'), 'Control: a core helper.');
+
+        $root = realpath(__DIR__ . '/../..');
+        $files = glob($root . '/*.php');
+        foreach (['backup', 'classes', 'cli', 'pages'] as $dir) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$root/$dir")) as $file) {
+                if ($file->getExtension() === 'php') {
+                    $files[] = $file->getPathname();
+                }
+            }
+        }
+        $asks = [];
+        $silent = [];
+        foreach ($files as $path) {
+            // Comments name the tables and the rule too: only code counts.
+            $code = php_strip_whitespace($path);
+            if (preg_match($reads, $code)) {
+                $relative = substr($path, strlen($root) + 1);
+                if (str_contains($code, 'unnamed_group_ids(')) {
+                    $asks[] = $relative;
+                } else {
+                    $silent[] = $relative;
+                }
+            }
+        }
+        sort($silent);
+        $this->assertContains('classes/local/sla/submission_browser.php', $asks, 'Control: a file that names groups.');
+        $this->assertSame(array_keys(self::NAMELESS), $silent);
     }
 }
