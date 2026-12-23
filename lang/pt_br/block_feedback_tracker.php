@@ -98,7 +98,7 @@ Quando usar:
 
 **Exemplo:** com 1º de janeiro de 2026, um curso encerrado em 15 de dezembro de 2025 aparece e um que encerra em 30 de janeiro de 2026 não.
 
-Se você também usar "Iniciado antes de" ou "Sem data de encerramento", o curso aparece quando atende a qualquer um deles.';
+Se você também usar "Iniciado antes de" ou "Sem data de encerramento", o curso aparece quando atende a qualquer um deles. "Categoria" e "Apenas cursos ocultos" depois restringem essa lista.';
 $string['bulk_filter_hiddenonly'] = 'Apenas cursos ocultos';
 $string['bulk_filter_hiddenonly_help'] = 'Tira da lista todos os cursos que os estudantes podem ver.
 
@@ -115,14 +115,16 @@ $string['bulk_filter_noenddate'] = 'Sem data de encerramento';
 $string['bulk_filter_noenddate_help'] = 'Acrescenta à lista os cursos que não têm data de encerramento.
 
 - **Marcado**: aparecem todos os cursos sem data de encerramento, junto com os que as duas datas encontram.
-- **Desmarcado**: um curso sem data de encerramento só aparece se atender a outra pergunta.
+- **Desmarcado**: esta pergunta não acrescenta nada. Com uma data preenchida, um curso sem data de encerramento só aparece se "Iniciado antes de" o encontrar.
 
 Quando usar cada uma:
 
 - Você quer examinar todos os cursos sem data de encerramento: marcado.
-- Você quer só os antigos entre eles: desmarcado, e use "Iniciado antes de".
+- Você quer só cursos antigos: desmarcado, e use "Iniciado antes de". Ele também lista cursos antigos que têm data de encerramento.
 
-**Exemplo:** marcado, com "Encerrado antes de" em 1º de janeiro de 2026, lista os cursos encerrados antes desse dia e todos os cursos sem data de encerramento, mesmo os que ainda estão em andamento.';
+**Exemplo:** marcado, com "Encerrado antes de" em 1º de janeiro de 2026, lista os cursos encerrados antes desse dia e todos os cursos sem data de encerramento, mesmo os que ainda estão em andamento.
+
+"Categoria" e "Apenas cursos ocultos" depois restringem a lista inteira: o curso precisa atender a eles também.';
 $string['bulk_filter_required'] = 'Responda ao menos uma pergunta de filtro.';
 $string['bulk_filter_startedbefore'] = 'Iniciado antes de';
 $string['bulk_filter_startedbefore_help'] = 'Lista os cursos cuja data de início é anterior a esta data, encerrados ou não.
@@ -134,7 +136,7 @@ Quando usar:
 
 **Exemplo:** com 1º de janeiro de 2024, um curso iniciado em 5 de fevereiro de 2023 aparece mesmo sem data de encerramento.
 
-Se você também usar "Encerrado antes de" ou "Sem data de encerramento", o curso aparece quando atende a qualquer um deles.';
+Se você também usar "Encerrado antes de" ou "Sem data de encerramento", o curso aparece quando atende a qualquer um deles. "Categoria" e "Apenas cursos ocultos" depois restringem essa lista.';
 $string['bulk_hidden'] = 'Oculto';
 $string['bulk_intro'] = 'Remove o bloco Fluxo de Devolutivas de cursos que já se encerraram. Remover o bloco interrompe a medição do curso; se o histórico medido é descartado em seguida depende da configuração de limpeza. Responda ao menos uma pergunta de filtro — esta ferramenta não oferece o site inteiro por padrão.';
 $string['bulk_loadmore'] = 'Carregar mais 25';
@@ -408,6 +410,9 @@ $string['pendingreport_row_paused_graded_tip_days'] = 'A avaliação ocorreu em 
 $string['pendingreport_row_paused_tip'] = 'A espera cruzou um período pausado (fim de semana / feriado). A pontuação considera apenas horas úteis.';
 $string['pendingreport_row_paused_tip_days'] = 'A espera cruzou um período pausado (fim de semana / feriado). A pontuação considera apenas dias úteis.';
 $string['pendingreport_search_placeholder'] = 'Buscar por nome…';
+$string['pendingreport_sort_asc'] = 'Crescente';
+$string['pendingreport_sort_desc'] = 'Decrescente';
+$string['pendingreport_sort_order'] = 'Ordem';
 $string['pendingreport_stale_rows'] = 'As linhas abaixo são do filtro anterior.';
 $string['pendingreport_subline_classes'] = '{$a->total} envios aguardando devolutiva em {$a->groups} turmas';
 $string['pendingreport_subline_graded'] = '{$a} avaliados';
@@ -550,13 +555,13 @@ $string['settings_recompute_batch_size_desc'] = 'Resumos de turma (um por curso 
 $string['settings_reconcile_active'] = 'Reconciliar as medições periodicamente';
 $string['settings_reconcile_active_desc'] = 'A cada 2 horas, procura o que mudou no Moodle sem que este plugin fosse avisado e corrige as medições: nova tentativa concedida, notas digitadas no livro de notas, reinício do curso, cancelamento de inscrição, datas alteradas.
 
-- **Sim** (padrão): os números se acertam sozinhos.
-- **Não**: essas mudanças não chegam aos números.
+- **Marcado** (padrão): os números se acertam sozinhos.
+- **Desmarcado**: essas mudanças não chegam aos números.
 
 Quando usar cada uma:
 
-- Uso normal: **Sim**.
-- O site está lento e você quer saber se esta tarefa é a causa: **Não**, só por pouco tempo.';
+- Uso normal: marcado.
+- O site está lento e você quer saber se esta tarefa é a causa: desmarcado, só por pouco tempo.';
 $string['settings_reconcile_batch_size'] = 'Tamanho do lote de reconciliação';
 $string['settings_reconcile_batch_size_desc'] = 'Quantos registros a reconciliação verifica em uma consulta. O padrão é 1000 e o máximo é 10000. Um número maior deixa cada consulta mais pesada; um menor faz mais consultas.
 
@@ -573,22 +578,22 @@ $string['settings_release_stops_clock_desc'] = 'Afeta apenas atividades que usam
 $string['settings_removal_cleanup_active'] = 'Descartar os dados do curso ao remover o bloco';
 $string['settings_removal_cleanup_active_desc'] = 'O que acontece com o histórico medido de um curso depois que o bloco é removido dele.
 
-- **Não** (padrão): o curso deixa de ser medido e o histórico permanece.
-- **Sim**: o histórico é apagado quando termina o tempo de "Carência antes do descarte".
+- **Desmarcado** (padrão): o curso deixa de ser medido e o histórico permanece.
+- **Marcado**: o histórico é apagado quando termina o tempo de "Carência antes do descarte".
 
 Quando usar cada uma:
 
-- Você pode recolocar o bloco depois ou quer guardar os números antigos: **Não**.
-- A sua política de dados manda apagar números que ninguém mais acompanha: **Sim**.
+- Você pode recolocar o bloco depois ou quer guardar os números antigos: desmarcado.
+- A sua política de dados manda apagar números que ninguém mais acompanha: marcado.
 
-Voltar para "Não" durante a carência mantém o histórico que aguardava o descarte. Um histórico apagado só volta de um backup do curso feito com "Medições nos backups de curso" em "Incluir as medições".';
+Desmarcar durante a carência mantém o histórico que aguardava o descarte. Um histórico apagado só volta de um backup do curso feito com "Medições nos backups de curso" em "Incluir as medições".';
 $string['settings_removal_grace_follow_recyclebin'] = 'Seguir a retenção da lixeira do site';
 $string['settings_removal_grace_follow_recyclebin_desc'] = 'Guarda o histórico de um bloco removido por pelo menos o mesmo tempo que a lixeira do site guarda o que é excluído.
 
-- **Sim** (padrão): vale o maior tempo definido para as lixeiras de curso e de categoria, quando ele for maior que "Carência antes do descarte".
-- **Não**: vale só a carência.
+- **Marcado** (padrão): vale o maior tempo definido para as lixeiras de curso e de categoria, quando ele for maior que "Carência antes do descarte".
+- **Desmarcado**: vale só a carência.
 
-**Exemplo:** com carência de 7 dias e uma lixeira que guarda cursos por 30 dias, "Sim" mantém o histórico por 30 dias e "Não" por 7.
+**Exemplo:** com carência de 7 dias e uma lixeira que guarda cursos por 30 dias, o histórico fica guardado por 30 dias com esta opção marcada e por 7 sem ela.
 
 Uma lixeira que nunca é esvaziada não é levada em conta.';
 $string['settings_removal_grace_seconds'] = 'Carência antes do descarte';
@@ -596,7 +601,7 @@ $string['settings_removal_grace_seconds_desc'] = 'Por quanto tempo o histórico 
 
 **Exemplo:** com 7 dias, um bloco removido por engano numa segunda-feira pode ser recolocado até a segunda-feira seguinte.
 
-Restaurar ou importar um curso tira o bloco e o coloca de volta, por isso um tempo muito curto põe esse histórico em risco. Não tem efeito enquanto "Descartar os dados do curso ao remover o bloco" estiver desligado.';
+Restaurar ou importar um curso tira o bloco e o coloca de volta, por isso um tempo muito curto põe esse histórico em risco. Não tem efeito enquanto "Descartar os dados do curso ao remover o bloco" estiver desmarcado.';
 $string['settings_retention_active'] = 'Descartar histórico medido além da janela de retenção';
 $string['settings_retention_active_desc'] = 'Apaga as medições encerradas mais antigas que a janela de retenção, junto com as séries diárias. Desligado por padrão porque apaga dados; envios pendentes nunca são apagados. Ligue quando a sua política de dados limitar por quanto tempo esse histórico pode ser guardado. Também limita a aba Avaliados e as referências do site à janela, e não reduz a carga da reconciliação.';
 $string['settings_retention_batch_size'] = 'Tamanho do lote de retenção';
@@ -643,7 +648,9 @@ $string['settings_weekendmask_desc'] = 'Os dias da semana em que o tempo de espe
 
 **Exemplo:** sábado e domingo são 32 + 64 = 96, o padrão. Sexta e sábado são 16 + 32 = 48. Só domingo é 64.
 
-Com 0, valem sábado e domingo. Para contar o tempo em todos os dias da semana, desligue "Excluir fins de semana"; este número deixa então de ter efeito.';
+Com 0, valem sábado e domingo. Enquanto "Excluir fins de semana" estiver desmarcado, este número não tem efeito.
+
+Um dia que não é de fim de semana conta só as horas que tem no editor de calendário, e um site novo tem horas apenas de segunda a sexta. Para contar o tempo em um sábado ou domingo, defina também as horas desse dia ali, ou desmarque "Ativar horário comercial (janela ativa da equipe)".';
 $string['settings_weight_compliance'] = 'Peso: retorno dentro do prazo';
 $string['settings_weight_compliance_desc'] = 'Quanto peso carrega a porcentagem de envios avaliados nos últimos 30 dias com retorno dentro do prazo (padrão 0.40).';
 $string['settings_weight_critical'] = 'Peso: prioridade';
