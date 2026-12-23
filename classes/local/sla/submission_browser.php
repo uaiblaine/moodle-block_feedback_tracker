@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\sla;
 
+use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\grading\grader_filters;
 use block_feedback_tracker\local\plaintext;
 
@@ -176,6 +177,9 @@ class submission_browser {
             return ['total' => 0, 'counts' => self::zero_counts($mode), 'rows' => []];
         }
 
+        // The activities whose students this viewer may not identify; asked before the search and the order read a name.
+        $hidden = anonymity::hidden_in_course($courseid, $userid);
+
         // Shared FROM + JOINs. The assign join lets the activity name be both
         // searched and selected directly; groups is LEFT so the ungrouped
         // bucket (groupid 0) still returns rows.
@@ -193,7 +197,8 @@ class submission_browser {
             $mode,
             $visibleids,
             $groupid,
-            $search
+            $search,
+            $hidden
         );
 
         // Distribution counts over the base set (band/bucket filter excluded).
@@ -232,10 +237,10 @@ class submission_browser {
                           $namefields";
         $ctxjoin = "JOIN {course} c ON c.id = cm.course
                LEFT JOIN {context} ctx ON ctx.instanceid = sub.cmid AND ctx.contextlevel = :bftctxmodule";
-        $orderby = self::order_by($mode, $sort, $order, $now);
+        [$orderby, $orderparams] = self::order_by($mode, $sort, $order, $now, $hidden);
         $rows = $DB->get_records_sql(
             "$select $from $ctxjoin WHERE $rowswhere ORDER BY $orderby",
-            $rowsparams + ['bftctxmodule' => CONTEXT_MODULE],
+            $rowsparams + $orderparams + ['bftctxmodule' => CONTEXT_MODULE],
             $page * $perpage,
             $perpage
         );
@@ -245,6 +250,7 @@ class submission_browser {
             }
         }
         $names = self::display_names($rows, $courseid);
+        $identities = anonymity::identities($rows, $hidden);
 
         [$goal, $crit] = self::band_bounds();
         // Banding follows the global display unit: business-days mode
@@ -291,11 +297,9 @@ class submission_browser {
             if ($mode === self::MODE_GRADED && $slabucket === bucket::CRITICAL) {
                 $slabucket = bucket::REGULAR;
             }
-            $out[] = [
+            $out[] = $identities[(int) $r->id] + [
                 'submissionid'     => (int) $r->id,
                 'cmid'             => (int) $r->cmid,
-                'userid'           => (int) $r->userid,
-                'studentname'      => fullname($r),
                 'activityname'     => $names['activities'][(int) $r->cmid] ?? '',
                 'groupid'          => (int) $r->groupid,
                 'groupname'        => $names['groups'][(int) $r->groupid] ?? '',
@@ -454,6 +458,8 @@ class submission_browser {
      * @param int[]|null $visibleids Visible group ids, or null when unrestricted.
      * @param int $groupid Single-group filter, 0 = all visible.
      * @param string $search Free-text needle over student + activity name.
+     * @param array $hidden Activities whose students the viewer may not identify; the needle meets only
+     *                      the activity name of their rows, or a match would tell whose they are.
      * @return array{0:string, 1:array<string, mixed>}
      */
     private static function base_where(
@@ -461,7 +467,8 @@ class submission_browser {
         string $mode,
         ?array $visibleids,
         int $groupid,
-        string $search
+        string $search,
+        array $hidden
     ): array {
         global $DB;
 
@@ -498,8 +505,13 @@ class submission_browser {
             // The student name is matched as fullname() displays it, so a needle copied from the table finds its row.
             [$fullname, $fullnameparams] = \core_user\fields::get_sql_fullname('u');
             $like = $DB->sql_like_escape($search);
-            $where .= ' AND (' . $DB->sql_like($fullname, ':searchname', false)
-                . ' OR ' . $DB->sql_like('a.name', ':searchact', false) . ')';
+            $byname = $DB->sql_like($fullname, ':searchname', false);
+            if (!empty($hidden)) {
+                [$namedsql, $namedparams] = $DB->get_in_or_equal($hidden, SQL_PARAMS_NAMED, 'anons', false);
+                $byname = "(sub.cmid $namedsql AND $byname)";
+                $params += $namedparams;
+            }
+            $where .= ' AND (' . $byname . ' OR ' . $DB->sql_like('a.name', ':searchact', false) . ')';
             $params += $fullnameparams;
             $params['searchname'] = '%' . $like . '%';
             $params['searchact'] = '%' . $like . '%';
@@ -705,16 +717,66 @@ class submission_browser {
      * @param string $sort Column key or legacy sort key.
      * @param string $order 'ASC' or 'DESC' (already normalised).
      * @param int $now Reference time for the day measure of open rows.
-     * @return string ORDER BY clause without the leading keyword.
+     * @param array $hidden Activities whose students the viewer may not identify.
+     * @return array{0:string, 1:array<string, mixed>} The clause without the leading keyword, and its params.
      */
-    private static function order_by(string $mode, string $sort, string $order, int $now): string {
+    private static function order_by(string $mode, string $sort, string $order, int $now, array $hidden): array {
+        if ($sort === 'student' && $mode !== self::MODE_DRAFT) {
+            return self::order_by_student($order, $hidden);
+        }
+        return [self::order_by_column($mode, $sort, $order, $now), []];
+    }
+
+    /**
+     * ORDER BY for the student column: each row by what the viewer reads in it.
+     *
+     * Named rows come first, by name; the rows of an anonymous activity follow
+     * in the order of their participant numbers, with every name term constant,
+     * so their positions tell nothing about the names behind them. A student
+     * not numbered yet sorts as the highest number, which is what the page is
+     * about to create.
+     *
+     * @param string $order 'ASC' or 'DESC' (already normalised).
+     * @param array $hidden Activities whose students the viewer may not identify.
+     * @return array{0:string, 1:array<string, mixed>}
+     */
+    private static function order_by_student(string $order, array $hidden): array {
+        global $DB;
+        if (empty($hidden)) {
+            return ["u.lastname $order, u.firstname $order, sub.id ASC", []];
+        }
+        // One IN per use: a named placeholder may appear only once in a statement.
+        [$block, $blockparams] = $DB->get_in_or_equal($hidden, SQL_PARAMS_NAMED, 'anonb');
+        [$last, $lastparams] = $DB->get_in_or_equal($hidden, SQL_PARAMS_NAMED, 'anonl');
+        [$first, $firstparams] = $DB->get_in_or_equal($hidden, SQL_PARAMS_NAMED, 'anonf');
+        [$number, $numberparams] = $DB->get_in_or_equal($hidden, SQL_PARAMS_NAMED, 'anonn');
+        $participant = '(SELECT MIN(um.id) FROM {assign_user_mapping} um'
+            . ' WHERE um.assignment = sub.iteminstance AND um.userid = sub.userid)';
+        return [
+            "CASE WHEN sub.cmid $block THEN 1 ELSE 0 END ASC,
+             CASE WHEN sub.cmid $last THEN '' ELSE u.lastname END $order,
+             CASE WHEN sub.cmid $first THEN '' ELSE u.firstname END $order,
+             CASE WHEN sub.cmid $number THEN COALESCE($participant, 999999999999) ELSE 0 END $order,
+             sub.id ASC",
+            $blockparams + $lastparams + $firstparams + $numberparams,
+        ];
+    }
+
+    /**
+     * ORDER BY for every key but the student column.
+     *
+     * @param string $mode Browse mode.
+     * @param string $sort Column key or legacy sort key.
+     * @param string $order 'ASC' or 'DESC' (already normalised).
+     * @param int $now Reference time for the day measure of open rows.
+     * @return string The clause without the leading keyword.
+     */
+    private static function order_by_column(string $mode, string $sort, string $order, int $now): string {
         if ($mode === self::MODE_DRAFT) {
             // Drafts have no SLA clock; most-recently-saved first.
             return 'sub.timesubmitted DESC, sub.id ASC';
         }
         switch ($sort) {
-            case 'student':
-                return "u.lastname $order, u.firstname $order, sub.id ASC";
             case 'activity':
                 return "a.name $order, sub.id ASC";
             case 'class':

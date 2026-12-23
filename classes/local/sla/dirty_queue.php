@@ -29,7 +29,7 @@ namespace block_feedback_tracker\local\sla;
 /**
  * Wraps the {block_feedback_tracker_queue} table.
  *
- * Producers (observers, ledger writers, calendar editors) call enqueue() to
+ * Producers (observers, ledger writers, calendar editors, the hourly task) call enqueue() to
  * mark a (courseid, groupid) tuple as needing rollup recompute.
  * {@see \block_feedback_tracker\task\drain_queue} reads tuples with pop_batch()
  * and queues one recompute per tuple, and
@@ -54,6 +54,8 @@ class dirty_queue {
     public const REASON_PAUSE = 'pause';
     /** Reason: bulk re-enqueue (settings change, privacy deletion). */
     public const REASON_BULK = 'bulk';
+    /** Reason: the rollup's figures are a day old and its statistics window has moved. */
+    public const REASON_WINDOW = 'window';
 
     /**
      * Mark a (courseid, groupid) tuple dirty.
