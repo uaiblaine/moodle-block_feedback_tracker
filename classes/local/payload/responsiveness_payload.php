@@ -114,6 +114,9 @@ class responsiveness_payload {
         }
         $key .= '_' . current_language();
         $key .= '_' . self::groups_stamp($visible);
+        // So are the groups whose names the viewer may not read.
+        $unnamed = \block_feedback_tracker\local\sla\group_access::unnamed_group_ids($courseid, $userid);
+        $key .= '_' . sha1(implode(',', $unnamed));
         if (!$force) {
             $cached = $cache->get($key);
             if (
@@ -189,7 +192,8 @@ class responsiveness_payload {
         }
         $groupnames = [];
         if (!empty($pagegroupids)) {
-            $namerows = $DB->get_records_list('groups', 'id', $pagegroupids, '', 'id, name');
+            // One left out here falls back to its number below, title and custom fields alike.
+            $namerows = $DB->get_records_list('groups', 'id', array_diff($pagegroupids, $unnamed), '', 'id, name');
             foreach ($namerows as $nr) {
                 $groupnames[(int) $nr->id] = plaintext::format((string) $nr->name, $coursecontext);
             }
@@ -361,9 +365,11 @@ class responsiveness_payload {
     }
 
     /**
-     * Display name for a rollup row whose group no longer exists in {groups}.
+     * Display name for a rollup row whose group no longer exists in {groups},
+     * or whose name core does not show the viewer
+     * ({@see \block_feedback_tracker\local\sla\group_access::unnamed_group_ids()}).
      *
-     * Public so get_report_scopes names such a row the same way as the block.
+     * Public so every service names such a row the same way as the block.
      *
      * @param int $groupid The rollup row's group id.
      * @return string Localised plain text, e.g. "Group #42".

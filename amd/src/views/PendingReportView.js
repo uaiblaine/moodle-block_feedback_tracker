@@ -43,6 +43,7 @@
 
 import {html, useState, useEffect, useRef} from 'block_feedback_tracker/lib/preact';
 import Badge from 'block_feedback_tracker/components/Badge';
+import GradeLink from 'block_feedback_tracker/components/GradeLink';
 import ResponsivenessModule from 'block_feedback_tracker/components/ResponsivenessModule';
 import AcademicDaysStrip from 'block_feedback_tracker/components/AcademicDaysStrip';
 import StatusDistributionBar from 'block_feedback_tracker/components/StatusDistributionBar';
@@ -54,7 +55,6 @@ import {aggregate, perceivedLabel} from 'block_feedback_tracker/lib/aggregate';
 import {getPendingSubmissions, getGradedSubmissions, getAcademicDays, getReportScopes}
     from 'block_feedback_tracker/lib/api';
 import {formatHours, formatDays, formatDate, usesDays, formatCount} from 'block_feedback_tracker/lib/format';
-import {graderUrl} from 'block_feedback_tracker/lib/grader';
 import {setUserPreference} from 'core_user/repository';
 import Notification from 'core/notification';
 
@@ -940,11 +940,11 @@ export default function PendingReportView({initial}) {
                                                 tip=${i18n.alloc_split_tip || ''} />
                                         </td>
                                         <td class="bft-report-col-action">
-                                            <a class="bft-report-action-grade" href=${graderUrl(row, config)}>
-                                                ${graded
+                                            <${GradeLink} row=${row} config=${config}
+                                                classname="bft-report-action-grade"
+                                                label=${graded
                                                     ? (i18n.pendingreport_action_review || 'Review')
-                                                    : (i18n.pendingreport_action_grade || 'Grade')}
-                                            </a>
+                                                    : (i18n.pendingreport_action_grade || 'Grade')} />
                                         </td>
                                     </tr>
                                 `;
