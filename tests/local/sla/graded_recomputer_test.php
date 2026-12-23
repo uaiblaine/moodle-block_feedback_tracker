@@ -27,11 +27,16 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\sla;
 
+use block_feedback_tracker\external\delete_pause_window;
 use block_feedback_tracker\external\save_calendar_day;
+use block_feedback_tracker\external\save_pause_window;
+use block_feedback_tracker\local\calendar\calendar;
 use block_feedback_tracker\task\drain_queue;
 use block_feedback_tracker\task\recompute_one;
 use block_feedback_tracker\task\recompute_pending;
+use block_feedback_tracker\task\remeasure_scope;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A calendar correction reaches the graded work of the recent window, and no older one.
@@ -40,6 +45,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
  * of ten hours, until the Wednesday between becomes a holiday.
  */
 #[CoversClass(graded_recomputer::class)]
+#[CoversClass(remeasure_scope::class)]
 final class graded_recomputer_test extends \advanced_testcase {
     /** @var \DateTimeImmutable Midnight of the Wednesday in question. */
     private \DateTimeImmutable $wednesday;
@@ -210,5 +216,151 @@ final class graded_recomputer_test extends \advanced_testcase {
         $this->assertSame(1, graded_recomputer::recompute_stale(10, time() + 60));
         $this->assertSame('10.00', $DB->get_field('block_feedback_tracker_sub', 'effectivehours', ['id' => $id], MUST_EXIST));
         $this->assertSame('10.00', $DB->get_field('block_feedback_tracker_site', 'medianh_eff', ['day' => $thursday], MUST_EXIST));
+    }
+
+    /**
+     * A calendar that changes before every run, on a site no run can finish, still leaves every row and the stored
+     * day corrected: no row and no day waits for all the others.
+     *
+     * The clock moves one second each time a deadline is asked about, so a run measures two of the six rows.
+     *
+     * @return void
+     */
+    public function test_a_calendar_edited_before_every_run_still_reaches_everything(): void {
+        global $DB;
+        foreach (range(1, 6) as $i) {
+            $this->graded(8400 + $i, 0, ['effectiveasof' => time() - DAYSECS]);
+        }
+        $thursday = (int) $this->wednesday->modify('+1 day')->format('Ymd');
+        site_stats_service::recompute_for_day($thursday);
+        $this->add_holidays();
+
+        $clock = $this->mock_clock_with_incrementing(1000);
+        $first = null;
+        for ($run = 0; $run < 20; $run++) {
+            calendar::bump_version();
+            $done = graded_recomputer::recompute_stale(1, $clock->time() + 9);
+            $first ??= $done;
+        }
+
+        $this->assertLessThan(6, $first, 'Precondition: one run does not reach every row.');
+        $this->assertSame(
+            ['10.00'],
+            array_values(array_unique($DB->get_fieldset('block_feedback_tracker_sub', 'effectivehours')))
+        );
+        $this->assertSame('10.00', $DB->get_field('block_feedback_tracker_site', 'medianh_eff', ['day' => $thursday], MUST_EXIST));
+    }
+
+    /**
+     * The scopes a pause can have in the fixture of two courses, one of them with two groups, and the rows it reaches.
+     *
+     * @return array
+     */
+    public static function pause_scopes(): array {
+        return [
+            'site' => ['site', ['first', 'second', 'other']],
+            'course' => ['course', ['first', 'second']],
+            'group' => ['group', ['first']],
+        ];
+    }
+
+    /**
+     * Answered work is measured again where the pause applies, and left alone elsewhere.
+     *
+     * @param string $level
+     * @param string[] $reached
+     * @return void
+     */
+    #[DataProvider('pause_scopes')]
+    public function test_a_pause_measures_its_own_scope_again(string $level, array $reached): void {
+        global $DB;
+        [$ids, $scopeids] = $this->scoped_rows();
+        $midnight = $this->wednesday->getTimestamp();
+        $marks = array_fill_keys($ids, 5);
+
+        save_pause_window::execute(0, $level, $scopeids[$level], 'strike', $midnight, $midnight + DAYSECS);
+        $this->run_marking();
+        graded_recomputer::recompute_stale(10, time() + 60);
+
+        $hours = $DB->get_records_menu('block_feedback_tracker_sub', null, '', 'id, effectivehours');
+        $stamps = $DB->get_records_menu('block_feedback_tracker_sub', null, '', 'id, effectiveasof');
+        foreach ($ids as $key => $id) {
+            $isreached = in_array($key, $reached, true);
+            $this->assertSame($isreached ? '10.00' : '20.00', $hours[$id], $key);
+            $this->assertSame(!$isreached, (int) $stamps[$id] === $marks[$id], "Measured again: $key");
+        }
+    }
+
+    /**
+     * A row written after the change by something that had read the pauses before it is measured again too.
+     *
+     * @return void
+     */
+    public function test_a_row_written_late_under_the_old_pauses_is_corrected(): void {
+        global $DB;
+        [$ids, $scopeids] = $this->scoped_rows();
+        $before = calendar::current_version();
+        $midnight = $this->wednesday->getTimestamp();
+
+        save_pause_window::execute(0, 'course', $scopeids['course'], 'strike', $midnight, $midnight + DAYSECS);
+        $DB->set_field('block_feedback_tracker_sub', 'effectivecalver', $before, ['id' => $ids['first']]);
+        $task = $DB->get_record('task_adhoc', ['classname' => '\\' . remeasure_scope::class], '*', MUST_EXIST);
+        $this->assertGreaterThan(time() + 300, (int) $task->nextruntime, 'The marking waits for what was running.');
+        $this->run_marking();
+        graded_recomputer::recompute_stale(10, time() + 60);
+
+        $this->assertSame(
+            '10.00',
+            $DB->get_field('block_feedback_tracker_sub', 'effectivehours', ['id' => $ids['first']], MUST_EXIST)
+        );
+    }
+
+    /**
+     * Deleting the pause of a course that is gone measures nothing again.
+     *
+     * @return void
+     */
+    public function test_an_orphan_pause_measures_nothing_again(): void {
+        $this->scoped_rows();
+        $id = $this->generator()->create_pause_window([
+            'scopelevel' => 'course', 'scopeid' => 999999, 'contextid' => 999999,
+        ]);
+        $before = calendar::current_version();
+
+        delete_pause_window::execute($id);
+
+        $this->assertGreaterThan($before, calendar::current_version(), 'Control: the change was announced.');
+        $this->run_marking();
+        $this->assertSame(0, graded_recomputer::recompute_stale(10, time() + 60));
+    }
+
+    /**
+     * Three answered rows: two groups of one course, and another course.
+     *
+     * @return array The row ids by name and the scope id of each level.
+     */
+    private function scoped_rows(): array {
+        $course = $this->getDataGenerator()->create_course();
+        $other = $this->getDataGenerator()->create_course();
+        $groups = [];
+        foreach (['first', 'second'] as $key) {
+            $groups[$key] = (int) $this->getDataGenerator()->create_group(['courseid' => $course->id])->id;
+        }
+        $ids = [
+            'first' => $this->graded((int) $course->id, 0, ['groupid' => $groups['first'], 'effectiveasof' => 5]),
+            'second' => $this->graded((int) $course->id, 0, ['groupid' => $groups['second'], 'effectiveasof' => 5]),
+            'other' => $this->graded((int) $other->id, 0, ['effectiveasof' => 5]),
+        ];
+        return [$ids, ['site' => 0, 'course' => (int) $course->id, 'group' => $groups['first']]];
+    }
+
+    /**
+     * Run what a pause change queued.
+     *
+     * @return void
+     */
+    private function run_marking(): void {
+        process_memos::reset();
+        $this->runAdhocTasks(remeasure_scope::class);
     }
 }

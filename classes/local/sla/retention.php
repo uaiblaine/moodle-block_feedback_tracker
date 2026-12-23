@@ -38,8 +38,8 @@ namespace block_feedback_tracker\local\sla;
  * site's data because a new version shipped a policy. Turning it on also
  * bounds the report's all-time Graded tab, an audit surface, to the window.
  *
- * Both task\prune_ledger and task\reconcile_ledger read the cutoff from here.
- * They must agree: the reconciler recreates ledger rows for submissions that
+ * task\prune_ledger, task\reconcile_ledger and submission_ledger's team moves
+ * read the cutoff from here. They must agree: the reconciler recreates ledger rows for submissions that
  * have none, so without a shared boundary it would resurrect every row the
  * pruner deleted.
  */

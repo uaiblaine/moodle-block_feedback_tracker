@@ -636,6 +636,7 @@ $string['task_recompute_trend'] = 'Feedback Flow: recompute daily trend';
 $string['task_reconcile_ledger'] = 'Feedback Flow: reconcile the ledger against the assignment tables';
 $string['task_rederive_activity'] = 'Feedback Flow: re-derive the measurements of one assignment';
 $string['task_rederive_course'] = 'Feedback Flow: rebuild the measurements of a restored course';
+$string['task_remeasure_scope'] = 'Feedback Flow: measure one course or group again after a pause change';
 $string['task_requeue_rollups'] = 'Feedback Flow: re-queue the rollups after a calendar or settings change';
 $string['task_stamp_allocations'] = 'Feedback Flow: record marker allocations the reconciler found';
 $string['timeline_norule'] = 'no rule';

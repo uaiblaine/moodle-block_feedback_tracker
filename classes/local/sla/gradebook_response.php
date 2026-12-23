@@ -120,7 +120,7 @@ final class gradebook_response {
          * `overridden` stamp from update_final_grade() but leaves finalgrade
          * untouched, so testing the grade alone would leave a submission with
          * written feedback and no mark pending for ever. */
-        $hasgrade = $row->finalgrade !== null || trim((string) $row->feedback) !== '';
+        $hasgrade = self::holds_response($row->finalgrade, $row->feedback);
         if (!$hasgrade) {
             return $none;
         }
@@ -146,6 +146,20 @@ final class gradebook_response {
             'hidden' => $release === false,
             'hasgrade' => true,
         ];
+    }
+
+    /**
+     * Whether a gradebook row says anything to the student: a grade, or feedback that is not blank.
+     *
+     * The reconciler asks this too. SQL's TRIM() would not do there: it strips
+     * spaces and not line breaks, so blank feedback would be found on every pass.
+     *
+     * @param string|float|null $finalgrade
+     * @param string|null $feedback
+     * @return bool
+     */
+    public static function holds_response($finalgrade, ?string $feedback): bool {
+        return $finalgrade !== null || trim((string) $feedback) !== '';
     }
 
     /**
