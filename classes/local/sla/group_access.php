@@ -59,6 +59,9 @@ class group_access {
     /** @var array Per-process memo keyed by "courseid:userid". */
     private static array $memo = [];
 
+    /** @var array Per-process memo of {@see self::unnamed_group_ids()} keyed by "courseid:userid". */
+    private static array $unnamedmemo = [];
+
     /**
      * Compute the visible group IDs for one (courseid, userid) pair.
      *
@@ -181,11 +184,57 @@ class group_access {
     }
 
     /**
-     * Drop the memo. Test helper.
+     * The groups of the course whose names core does not show the user.
+     *
+     * Asked besides {@see self::visible_group_ids()}: whoever is restricted to
+     * no group still gets every group's figures, but reads a hidden group's
+     * number instead of its name
+     * ({@see \block_feedback_tracker\local\payload\responsiveness_payload::fallback_group_name()}).
+     *
+     * The rule is groups_get_all_groups()'s, which core's participants page
+     * lists groups with. It is asked of the database here: that function
+     * answers from a cache of the whole course while core's count of hidden
+     * groups is not cached yet.
+     *
+     * @param int $courseid
+     * @param int $userid
+     * @return int[] In id order; empty for a holder of moodle/course:viewhiddengroups.
+     */
+    public static function unnamed_group_ids(int $courseid, int $userid): array {
+        global $DB;
+        $key = $courseid . ':' . $userid;
+        if (array_key_exists($key, self::$unnamedmemo)) {
+            return self::$unnamedmemo[$key];
+        }
+        $ids = [];
+        if (!has_capability('moodle/course:viewhiddengroups', \context_course::instance($courseid), $userid)) {
+            $ids = $DB->get_fieldset_sql(
+                "SELECT g.id
+                   FROM {groups} g
+              LEFT JOIN {groups_members} gm ON gm.groupid = g.id AND gm.userid = :userid
+                  WHERE g.courseid = :courseid
+                    AND g.visibility <> :all
+                    AND (gm.id IS NULL OR g.visibility NOT IN (:members, :own))
+               ORDER BY g.id",
+                [
+                    'userid' => $userid,
+                    'courseid' => $courseid,
+                    'all' => GROUPS_VISIBILITY_ALL,
+                    'members' => GROUPS_VISIBILITY_MEMBERS,
+                    'own' => GROUPS_VISIBILITY_OWN,
+                ]
+            );
+        }
+        return self::$unnamedmemo[$key] = array_map('intval', $ids);
+    }
+
+    /**
+     * Drop the memos. Test helper.
      *
      * @return void
      */
     public static function reset_memo(): void {
         self::$memo = [];
+        self::$unnamedmemo = [];
     }
 }

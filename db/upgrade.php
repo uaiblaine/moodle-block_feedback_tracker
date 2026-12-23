@@ -133,5 +133,12 @@ function xmldb_block_feedback_tracker_upgrade($oldversion) {
         upgrade_block_savepoint(true, 2026042024, 'feedback_tracker');
     }
 
+    if ($oldversion < 2026042025) {
+        // Nothing read this setting: the wall-clock figures are always shown.
+        unset_config('show_perceived_time', 'block_feedback_tracker');
+
+        upgrade_block_savepoint(true, 2026042025, 'feedback_tracker');
+    }
+
     return true;
 }

@@ -30,6 +30,7 @@ namespace block_feedback_tracker\local\sla;
 use block_feedback_tracker\local\grading\activity_access;
 use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\grading\grader_filters;
+use block_feedback_tracker\local\payload\responsiveness_payload;
 use block_feedback_tracker\local\plaintext;
 
 /**
@@ -179,6 +180,9 @@ class submission_browser {
             return ['total' => 0, 'counts' => self::zero_counts($mode), 'rows' => []];
         }
 
+        // The groups whose names this viewer may not read; asked before the order reads one.
+        $unnamed = group_access::unnamed_group_ids($courseid, $userid);
+
         // The activities whose students this viewer may not identify; asked before the search and the order read a name.
         $hidden = anonymity::hidden_in_course($courseid, $userid);
 
@@ -243,7 +247,7 @@ class submission_browser {
                           $namefields";
         $ctxjoin = "JOIN {course} c ON c.id = cm.course
                LEFT JOIN {context} ctx ON ctx.instanceid = sub.cmid AND ctx.contextlevel = :bftctxmodule";
-        [$orderby, $orderparams] = self::order_by($mode, $sort, $order, $now, $hidden);
+        [$orderby, $orderparams] = self::order_by($mode, $sort, $order, $now, $hidden, $unnamed);
         $rows = $DB->get_records_sql(
             "$select $from $ctxjoin WHERE $rowswhere ORDER BY $orderby",
             $rowsparams + $orderparams + ['bftctxmodule' => CONTEXT_MODULE],
@@ -255,7 +259,7 @@ class submission_browser {
                 \context_helper::preload_from_record($r);
             }
         }
-        $names = self::display_names($rows, $courseid);
+        $names = self::display_names($rows, $courseid, $unnamed);
         $identities = anonymity::identities($rows, $hidden);
 
         [$goal, $crit] = self::band_bounds();
@@ -379,10 +383,11 @@ class submission_browser {
      *
      * @param array $rows Page rows; each needs cmid, activityname, groupid and groupname.
      * @param int $courseid The course every row belongs to.
+     * @param array $unnamed Ids of the groups to name by number ({@see group_access::unnamed_group_ids()}).
      * @return array{activities: array<int, string>, groups: array<int, string>} Plain
      *         names keyed by course module id and by group id.
      */
-    private static function display_names(array $rows, int $courseid): array {
+    private static function display_names(array $rows, int $courseid, array $unnamed): array {
         $activities = [];
         $groups = [];
         $coursecontext = null;
@@ -397,7 +402,9 @@ class submission_browser {
             $groupid = (int) $r->groupid;
             if ($r->groupname !== null && !isset($groups[$groupid])) {
                 $coursecontext ??= \context_course::instance($courseid);
-                $groups[$groupid] = plaintext::format((string) $r->groupname, $coursecontext);
+                $groups[$groupid] = in_array($groupid, $unnamed, true)
+                    ? responsiveness_payload::fallback_group_name($groupid)
+                    : plaintext::format((string) $r->groupname, $coursecontext);
             }
         }
         return ['activities' => $activities, 'groups' => $groups];
@@ -731,11 +738,25 @@ class submission_browser {
      * @param string $order 'ASC' or 'DESC' (already normalised).
      * @param int $now Reference time for the day measure of open rows.
      * @param array $hidden Activities whose students the viewer may not identify.
+     * @param array $unnamed Groups whose names the viewer may not read.
      * @return array{0:string, 1:array<string, mixed>} The clause without the leading keyword, and its params.
      */
-    private static function order_by(string $mode, string $sort, string $order, int $now, array $hidden): array {
+    private static function order_by(
+        string $mode,
+        string $sort,
+        string $order,
+        int $now,
+        array $hidden,
+        array $unnamed
+    ): array {
+        global $DB;
         if ($sort === 'student' && $mode !== self::MODE_DRAFT) {
             return self::order_by_student($order, $hidden);
+        }
+        if ($sort === 'class' && $mode !== self::MODE_DRAFT && $unnamed) {
+            // A group the viewer reads no name of is placed as if it had none.
+            [$insql, $params] = $DB->get_in_or_equal($unnamed, SQL_PARAMS_NAMED, 'unnamed');
+            return ["CASE WHEN sub.groupid $insql THEN '' ELSE COALESCE(g.name, '') END $order, sub.id ASC", $params];
         }
         return [self::order_by_column($mode, $sort, $order, $now), []];
     }

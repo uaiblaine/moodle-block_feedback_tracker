@@ -25,10 +25,24 @@
  * grader starts on one of the viewer's groups (`gradergate`). Every other link
  * goes straight to the grader and costs nothing extra.
  *
+ * The address never carries the session key. components/GradeLink draws the
+ * link and posts the key; followed without that (the browser's own "open in a
+ * new tab" menu), the page still opens the grader but clears nothing.
+ *
  * @module    block_feedback_tracker/lib/grader
  * @copyright 2026 Anderson Blaine <anderson@blaine.com.br>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+/**
+ * Whether a row's grade link passes through pages/open_grader.php.
+ *
+ * @param {object} row Row with gradergate.
+ * @param {object} [config] Config bundle (grader_gate).
+ * @returns {boolean}
+ */
+export const needsGate = (row, config = {}) =>
+    Boolean(config && config.grader_gate) || Number(row && row.gradergate) === 1;
 
 /**
  * Grade link for one submission row.
@@ -53,9 +67,41 @@ export const graderUrl = (row, config = {}) => {
         ? '&blindid=' + encodeURIComponent(String(blindid))
         : '&userid=' + encodeURIComponent(String(userid));
     const query = 'id=' + encodeURIComponent(String(cmid)) + student;
-    if ((config && config.grader_gate) || Number(row.gradergate) === 1) {
-        return wwwroot + '/blocks/feedback_tracker/pages/open_grader.php?' + query
-            + '&sesskey=' + encodeURIComponent(String(cfg.sesskey || ''));
+    if (needsGate(row, config)) {
+        return wwwroot + '/blocks/feedback_tracker/pages/open_grader.php?' + query;
     }
     return wwwroot + '/mod/assign/view.php?' + query + '&action=grader';
+};
+
+/**
+ * Follow a gated link by posting the session key to its address.
+ *
+ * Handles click (Enter included, which the browser reports as a click) and
+ * auxclick, the middle button. The gestures that open a link in a new tab open
+ * the post in one.
+ *
+ * @param {MouseEvent} event From the link.
+ */
+export const postToGate = (event) => {
+    const link = event.currentTarget;
+    if (event.button > 1 || event.altKey || link.getAttribute('href') === '#') {
+        return;
+    }
+    event.preventDefault();
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = link.href;
+    form.hidden = true;
+    if (event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey) {
+        form.target = '_blank';
+        form.setAttribute('rel', 'noopener');
+    }
+    const key = document.createElement('input');
+    key.type = 'hidden';
+    key.name = 'sesskey';
+    key.value = M.cfg.sesskey;
+    form.appendChild(key);
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
 };

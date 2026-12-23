@@ -824,6 +824,9 @@ identities are revealed.
 - **Grade links name the student through `graderUrl()` and
   `grader_filters::open()`.** Under anonymity a user id is refused, even beside
   a valid number: any answer that depends on both says whose number it is.
+- **A grade link is drawn by `components/GradeLink`**, never by hand: a gated
+  one posts the session key to `pages/open_grader.php`, which changes nothing
+  for any other request. No address carries the key (`js_php_lockstep_test`).
 - Missing numbers are created here, for the listed rows, under a lock. Core's
   `get_uniqueid_for_user()` writes `$SESSION->activegroup`, which a service
   declared `readonlysession` must not, and numbers the whole class.
@@ -1039,6 +1042,10 @@ without one.
   `local\sla\group_access::visible_group_ids()` — `null` = unrestricted, `[]` =
   nothing visible (short-circuit), `int[]` = whitelist that **never** includes
   groupid 0 ("ungrouped" is unrestricted-only). Don't reimplement.
+- A service that names a group asks `group_access::unnamed_group_ids()` too: a
+  group core hides from the viewer is shown by its number
+  (`responsiveness_payload::fallback_group_name()`), its order included. The
+  figures and rows of that group stay, unrestricted or not.
 - A cached answer built from what a viewer may see carries that in its key
   (`dashboard_scope::digest()`, or the visible groups), or it outlives a lost
   course or group.
