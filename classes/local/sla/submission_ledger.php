@@ -1108,8 +1108,10 @@ class submission_ledger {
 
         $out = $none;
         $out['known'] = true;
-        if ($timegraded !== null && $allocated >= $timegraded) {
-            // Answered before anybody was allocated: the work never waited in the queue.
+        if ($timegraded !== null && $allocated > $timegraded) {
+            /* Answered before anybody was allocated: the work never waited in
+             * the queue. Within one second the order is unknown, and one save
+             * can do both, so that work keeps the wait it had. */
             $out['queuehours'] = null;
         } else if ($allocated > $timesubmitted) {
             $out['queuehours'] = academic_time::elapsed_effective_hours(
