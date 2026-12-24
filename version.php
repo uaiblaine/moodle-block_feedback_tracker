@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'block_feedback_tracker';
-$plugin->release      = 'v5.1-r4';
+$plugin->release      = 'v5.1.0.5';
 $plugin->version      = 2025100625;
 $plugin->requires     = 2025100600;
 $plugin->supported    = [501, 501];

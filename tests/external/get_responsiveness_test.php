@@ -26,6 +26,7 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\external;
 
+use block_feedback_tracker\local\payload\responsiveness_payload;
 use block_feedback_tracker\local\sla\rollup_service;
 use core_external\external_api;
 

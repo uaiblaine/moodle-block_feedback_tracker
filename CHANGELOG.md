@@ -7,9 +7,128 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed (version `2025100620`)
-- A block shown on the site course now asks to be added to a course, instead of mounting empty cards: the check
-  compared the course id strictly with `SITEID`, which is a string, and never matched.
+## [v5.1.0.5] - 2026-12-24
+
+The corrections and improvements of the Moodle 5.3 branch since its last release, for this version of Moodle: students
+stay anonymous under anonymous marking, activities closed to a teacher stay closed in the lists, and the class figures,
+the calendar and the nightly retention do what they say (version `2025100625`).
+
+Releases are named with four numbers from now on: this one follows `v5.1-r4`.
+
+### Security
+- **Students stay anonymous under anonymous marking.** On an assignment with *Anonymous submissions* on and the
+  identities not revealed yet, the course report (to grade, graded and drafts), the group drill-down and the
+  dashboard's "Grade now" list showed real names to teachers whom the assignment itself shows "Participant N".
+  They now show the same "Participant N", and the web services behind them return no user id for those rows: a new
+  `blindid` field carries the participant number instead. A viewer who holds `mod/assign:viewblinddetails`, and
+  everybody once the identities are revealed, sees names as before.
+- A search by name no longer finds an anonymous row, and sorting by student places those rows after the named ones,
+  in the order of their numbers. The grade link of an anonymous row opens the right student by participant number;
+  `pages/open_grader.php` accepts that number for its own assignment only, and refuses a user id from a viewer who may
+  not see identities.
+- **An activity closed to a teacher is left out of that teacher's lists.** The course report, the drill-down, the
+  dashboard's "Grade now" list and the pause timeline checked the course only, so a teacher whose permission to open or
+  grade one assignment was taken away, or who may not see hidden activities, still saw who had submitted there and
+  when. Those activities are now left out before anything is counted. The
+  figures about a whole class still count them: the totals of the block, of the dashboard and at the top of the course
+  report, and the report's academic days strip.
+- **A cached answer leaves with the access it was given under.** For up to the cache's lifetime, somebody who had just
+  lost a course or a group kept reading its figures on the block, the dashboard and the insights. The courses and
+  groups the viewer may see now are part of the cache key, and of the key of the pages the block keeps in the browser.
+- **A hidden group is named by its number** ("Group #42") to a viewer who may not see hidden groups in that course
+  (`moodle/course:viewhiddengroups`), as core leaves it out of the participants page: on the block, the course report,
+  the drill-down, "Grade now" and the insights. Its figures and rows stay. Teachers and managers hold the capability by
+  default and see no change.
+- **The session key left the addresses.** A grade link that has to clear saved grader filters carried it, so it stayed in
+  the browser's history and in the server's log. The link now posts the key, and `pages/open_grader.php` clears filters
+  for a post only; the browser's own "open in a new tab" menu entry opens the grader without clearing anything. The
+  calendar editor's *Delete* is a button that posts too.
+- **Turning off the cleanup of removed blocks keeps the histories that were waiting for it.** The task queued at the
+  removal did not ask the setting again. A discard an administrator confirmed on the bulk removal page still runs.
+
+### Added
+- A **Recomputes up to date** check on *Reports > System status*: it warns when waiting times or class summaries are late.
+- The report and the dashboard's courses table can be sorted in the card layout, by lists above the cards.
+
+### Changed
+- **A calendar change also corrects recently graded work.** Only waiting submissions were measured again, so a holiday
+  entered late stayed counted in the hours of what had been graded meanwhile. The hourly task now also measures the
+  work graded inside the recent-statistics window (30 days by default) and the daily figures of those days. Older
+  graded work keeps its hours. The first run after a change does more work than usual, inside the task's time cap. A
+  pause of one course or group measures only that course's or group's graded work again.
+- **One score per course.** The dashboard averaged the scores of a course's groups plainly while the block and the
+  report weighted them by pending work, so one course showed two scores. All three now use the weighted one.
+- **The nightly retention works in batches.** `retention_batch_size` had no effect: the whole backlog went in one
+  statement, which PostgreSQL refuses above 65,535 rows, and then nothing was deleted. It now deletes batch after batch
+  until nothing expired is left or its time is up. The setting is capped at 10,000.
+- **New hand-ins, gradebook grades and releases no longer wait behind the hourly update**, which queues every class with
+  waiting work again: up to half of each run goes to new work, and the oldest entries keep the other half. The hourly
+  update also leaves a waiting class in its place in the queue; it sent every one to the end, so on a large site some
+  were never recalculated.
+- The comparison figure is named *Site median*: it always covered every scored class of the site, not a department.
+- The calendar editor lists what is coming first and pages through the rest; it showed the oldest 100 days and
+  nothing after them.
+- The settings texts for the weekend, the target in days, the reconciliation and the removal of the block say in plain
+  words what each choice does, with an example, and so does the help of the bulk removal filters. The scoring section
+  said the weights are normalised on save; they are rescaled when a score is calculated.
+- The report's table turns into cards up to tablet width (880 px instead of 640), where its columns did not fit.
+- The Portuguese texts use one word for each person (estudante, avaliador) and no developer English.
+
+### Fixed
+- **"Last 30 days" figures no longer freeze when a class has nothing pending.** A course and group's summary was
+  recomputed only when something happened in it, so a finished class kept its last score, medians, compliance and
+  place in the peer comparison for ever. A class whose graded work has all left the window goes back to "no data". The
+  first pass over a large site is spread over several hours.
+- **A student who changes team answers for the new team's work**, on an activity with team submissions. The open row of
+  the old team stayed and the new team's hand-in got none. The two-hourly reconciliation also finds a team that left the
+  activity's grouping, which raises no membership event. A student who changed team no longer counts twice, or not at
+  all, in the class figures.
+- **Grading a student's new team no longer rewrites the answer their old team got.** The old answer stays as it was
+  recorded. The new team's work gets a record of its own when it is handed in after that answer, when a grader gives the
+  student a new mark (the grade history tells it by its value or its grader), or when the mark is taken back. When the
+  new team handed in after the old answer, releasing the old mark, or allocating a marker in quick grading, counts as its
+  answer, as it does in the assignment itself. A grade typed into the gradebook for the old team does not. Records
+  rewritten before this version stay as they are.
+- **Releases and gradebook grades reach every member of a team.** They were missed for the members who had not saved the
+  team's work themselves, until the reconciler found them. A student who joins a team that has handed in waits from its
+  hand-in like the other members, not from its last edit.
+- **Allocating another marker after the answer no longer changes the answered record.** It took the new marker's name and
+  lost its turnaround time. It keeps both now; the new marker gets the work still open and what is handed in later. If the
+  mark is taken back, the work goes to the marker allocated by then. Turnaround times lost before this version stay lost.
+- Releasing grades measures the hours up to the release; they were those of the last hourly pass. A submission answered
+  before anybody was allocated to it no longer reports a queue time.
+- The hourly recompute works through every stale waiting time in one run instead of one batch, so a large site's
+  figures no longer fall days behind, and a waiting time is refreshed by every hourly run.
+- The departed-participants sweep visits as many courses as its time allows; it stopped at a fixed number.
+- The reconciler stopped asking, on every pass, for repairs that would change nothing, and keeps to its time limit while
+  it looks for teams without records. Written gradebook feedback without a grade is found by it, as it is by the event.
+- Work an administrator dismissed stays dismissed when its student comes back from another team.
+- The end of a long recess is announced on its real last day, not at the edge of the days scanned.
+- A holiday or recess set not to pause the clock no longer opens a weekend. Where one of the two settings is off, the
+  upgrade has recent graded work measured again under that rule.
+- The daily figures of a clock-change day cover its 23 or 25 hours.
+- Restored measurements are taken again under the calendar of the site they were restored to.
+- A CSV calendar import cleans notes as the form does, reports a note over 255 characters or a line the database
+  refuses against that line, and always announces the lines it saved. A note stored with a tag no longer makes the
+  calendar and timeline services fail.
+- Deleting a course deletes its pauses and those of its groups. Rows left behind earlier can be deleted in the
+  calendar editor.
+- Course, group and activity names and pause notes are plain text on a site that has switched off "Remove HTML tags
+  from all activity names" (`formatstringstriptags`): "R&D" was shown as "R&amp;D", and a name with a tag made the web
+  service that carries it fail.
+- On the dashboard and the report: totals show a dash until the first answer instead of 0; the report says when its
+  rows still belong to the previous filter; the academic days strip tells results apart by height as well as colour,
+  is read as a list by screen readers and writes dates in the reader's language; keyboard focus is visible on every
+  button and link; the dashboard's section titles are headings; the block's error message goes when a cached page is
+  shown.
+- A block shown on the site course now asks to be added to a course, instead of mounting empty cards.
+
+### Removed
+- The *Show perceived (wall-clock) time* setting: nothing read it.
+
+### Upgrade
+- No table changes. Two steps: `2025100623` has recent graded work measured again where holidays or recesses are set not
+  to pause the clock, and `2025100624` removes the stored value of the setting above.
 
 ## [v5.1-r4] - 2026-11-02
 
