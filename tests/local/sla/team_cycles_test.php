@@ -137,6 +137,27 @@ final class team_cycles_test extends \advanced_testcase {
     }
 
     /**
+     * Allocate a marker in the quick grading table, which saves the row's mark again as it stands.
+     *
+     * @param int $userid
+     * @return void
+     */
+    private function allocate(int $userid): void {
+        global $DB;
+        $marker = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $grade = $DB->get_record('assign_grades', ['userid' => $userid], '*', MUST_EXIST);
+        $this->activity()->testable_process_save_quick_grades([
+            'sesskey' => sesskey(),
+            'grademodified_' . $userid => (int) $grade->timemodified,
+            'gradeattempt_' . $userid => 0,
+            'quickgrade_' . $userid => format_float($grade->grade, 2),
+            'quickgrade_' . $userid . '_allocatedmarker_1' => (int) $marker->id,
+        ]);
+        $_POST = [];
+        $this->assertTrue($DB->record_exists('assign_allocated_marker', ['student' => $userid, 'marker' => $marker->id]));
+    }
+
+    /**
      * A member of red, marked two days ago.
      *
      * @return int
@@ -215,21 +236,20 @@ final class team_cycles_test extends \advanced_testcase {
     }
 
     /**
-     * Releasing marks in batch and allocating a marker restamp the mark; neither answers the new team. The control is
-     * a mark given to it afterwards.
+     * Releasing marks in batch and allocating a marker in quick grading restamp the mark; neither answers the new
+     * team. The control is a mark given to it afterwards.
      *
      * @return void
      */
     public function test_a_restamped_mark_is_not_a_new_answer(): void {
         global $DB;
-        $this->build(['markingworkflow' => 1, 'markingallocation' => 1]);
+        $this->build(['markingworkflow' => 1, 'markingallocation' => 1, 'markercount' => 1]);
         $userid = $this->marked_in_red();
         $this->move($userid, 'red', 'blue');
         $this->assertSame(['red then 0 cl'], $this->rows($userid));
 
-        $marker = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
         $stamp = fn(): int => (int) $DB->get_field('assign_grades', 'timemodified', ['userid' => $userid]);
-        $this->activity()->update_marker_allocations($userid, [1 => [(int) $marker->id, null]]);
+        $this->allocate($userid);
         $this->assertGreaterThan($this->marked, $stamp(), 'Precondition: core restamped it.');
         $this->write('blue');
         $this->assertSame(['red then 0 cl'], $this->rows($userid));
@@ -388,7 +408,7 @@ final class team_cycles_test extends \advanced_testcase {
     }
 
     /**
-     * A release or a marker allocation of the old mark answers what the new team handed in after that mark, because the
+     * A release or a marker allocated in quick grading answers what the new team handed in after that mark, because the
      * assignment counts it as graded too: core's needs-grading rule compares the same two instants.
      *
      * @return void
@@ -396,7 +416,7 @@ final class team_cycles_test extends \advanced_testcase {
     public function test_a_release_or_an_allocation_answers_a_later_hand_in_as_in_the_assignment(): void {
         global $DB;
         foreach (['release', 'allocation'] as $restamp) {
-            $this->build(['markingworkflow' => 1, 'markingallocation' => 1]);
+            $this->build(['markingworkflow' => 1, 'markingallocation' => 1, 'markercount' => 1]);
             $userid = $this->marked_in_red();
             $handin = time() - DAYSECS;
             $DB->set_field('assign_submission', 'timemodified', $handin, ['groupid' => $this->teams['blue']]);
@@ -406,8 +426,7 @@ final class team_cycles_test extends \advanced_testcase {
             if ($restamp === 'release') {
                 $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
             } else {
-                $marker = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
-                $this->activity()->update_marker_allocations($userid, [1 => [(int) $marker->id, null]]);
+                $this->allocate($userid);
                 $this->write('blue');
             }
 

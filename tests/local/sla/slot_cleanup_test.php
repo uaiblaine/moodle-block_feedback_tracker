@@ -81,6 +81,7 @@ final class slot_cleanup_test extends \advanced_testcase {
     public function test_block_removed_discards_the_course(): void {
         global $DB;
         [$env, $control] = $this->two_courses();
+        set_config('removal_cleanup_active', 1, 'block_feedback_tracker');
         $DB->delete_records('block_instances', [
             'blockname' => 'feedback_tracker',
             'parentcontextid' => \context_course::instance($env->course->id)->id,
