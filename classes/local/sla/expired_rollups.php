@@ -60,8 +60,8 @@ final class expired_rollups {
     /**
      * Queue the rollups that went longest without a recompute.
      *
-     * A tuple already in the queue is left where it is: enqueuing it again
-     * would send it to the back.
+     * A tuple already in the queue is left out, so the limit goes to classes
+     * that are not waiting yet: counted in, the same ones would fill every run.
      *
      * @param int $limit Most tuples to queue.
      * @param int $deadline Epoch second after which no more are queued.

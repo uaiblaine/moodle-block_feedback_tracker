@@ -110,6 +110,16 @@ class reattribute_users extends \core\task\adhoc_task {
      */
     public function execute(): void {
         process_memos::reset();
+        // A walk over other people's work: what it queues waits behind what somebody has just done.
+        dirty_queue::in_bulk(fn() => $this->run());
+    }
+
+    /**
+     * The task's own work.
+     *
+     * @return void
+     */
+    private function run(): void {
         $data = (array) $this->get_custom_data();
         $courseid = (int) ($data['courseid'] ?? 0);
         if (!course_access::is_processable($courseid)) {

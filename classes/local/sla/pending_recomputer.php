@@ -144,7 +144,8 @@ class pending_recomputer {
         }
 
         foreach ($touched as [$courseid, $groupid]) {
-            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_SUBMISSION);
+            // Nobody did anything: the hourly pass must not queue ahead of those who did.
+            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_WINDOW);
         }
 
         return ['count' => $count, 'tuples' => count($touched)];
