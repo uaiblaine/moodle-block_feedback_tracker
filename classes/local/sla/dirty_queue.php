@@ -39,8 +39,9 @@ namespace block_feedback_tracker\local\sla;
  *
  * Uniqueness on (courseid, groupid) collapses bursts of writes for the same
  * tuple into a single queue row; the row's `reason` reflects the most recent
- * cause, and `timeenqueued` is the most recent enqueue time. The reason is
- * diagnostic only: nothing decides anything on it, and every reason is
+ * cause, and `timeenqueued` is the most recent enqueue time. The reason decides
+ * one thing, whose turn comes first ({@see self::pop_batch()}): what somebody
+ * just did ({@see self::NEW_WORK}) or a pass over many tuples. Every reason is
  * recomputed the same way.
  */
 class dirty_queue {
@@ -54,8 +55,37 @@ class dirty_queue {
     public const REASON_PAUSE = 'pause';
     /** Reason: bulk re-enqueue (settings change, privacy deletion). */
     public const REASON_BULK = 'bulk';
-    /** Reason: the rollup's figures are a day old and its statistics window has moved. */
+    /** Reason: time alone moved the figures (the hourly pass over waiting times and expired windows). */
     public const REASON_WINDOW = 'window';
+
+    /**
+     * The reasons that stand for one person's hand-in, grade or move. A
+     * producer that walks many tuples uses another, or runs its walk in
+     * {@see self::in_bulk()}, or every row it queues competes with them.
+     */
+    private const NEW_WORK = [self::REASON_SUBMISSION, self::REASON_GRADE];
+
+    /** @var bool Whether the code running now walks many tuples ({@see self::in_bulk()}). */
+    private static bool $bulk = false;
+
+    /**
+     * Run a walk over many rows whose writes queue tuples as nobody's action.
+     *
+     * The backfill and the reconciler's repairs write through the same methods
+     * as a student's hand-in does, which name its reason.
+     *
+     * @param callable $walk Takes nothing.
+     * @return void
+     */
+    public static function in_bulk(callable $walk): void {
+        $outer = self::$bulk;
+        self::$bulk = true;
+        try {
+            $walk();
+        } finally {
+            self::$bulk = $outer;
+        }
+    }
 
     /**
      * Mark a (courseid, groupid) tuple dirty.
@@ -67,11 +97,20 @@ class dirty_queue {
      */
     public static function enqueue(int $courseid, int $groupid, string $reason): void {
         global $DB;
+        if (self::$bulk && in_array($reason, self::NEW_WORK, true)) {
+            $reason = self::REASON_BULK;
+        }
         $now = time();
         $key = ['courseid' => $courseid, 'groupid' => $groupid];
-        $existing = $DB->get_record('block_feedback_tracker_queue', $key, 'id');
+        $existing = $DB->get_record('block_feedback_tracker_queue', $key, 'id, reason');
+        if ($existing && $reason === self::REASON_WINDOW) {
+            /* The hourly pass reaches every waiting tuple. Sent to the back
+             * each time, those the drain had not reached would never be: it
+             * waits where it is, and is recomputed with what this pass wrote. */
+            return;
+        }
         if ($existing) {
-            self::touch((int) $existing->id, $reason, $now);
+            self::touch($existing, $reason, $now);
             return;
         }
         try {
@@ -96,11 +135,11 @@ class dirty_queue {
             if ($DB->is_transaction_started()) {
                 throw $e;
             }
-            $row = $DB->get_record('block_feedback_tracker_queue', $key, 'id', IGNORE_MISSING);
+            $row = $DB->get_record('block_feedback_tracker_queue', $key, 'id, reason', IGNORE_MISSING);
             if (!$row) {
                 throw $e;
             }
-            self::touch((int) $row->id, $reason, $now);
+            self::touch($row, $reason, $now);
         }
     }
 
@@ -115,31 +154,57 @@ class dirty_queue {
      * the FIFO each time; keeping the first enqueue time instead would let the
      * recompute retire dirt it never read.
      *
-     * @param int $id Queue row id.
+     * New work stays new work when a pass over many tuples reaches its row
+     * before the drain does, or an hourly pass would bury it.
+     *
+     * @param \stdClass $row Queue row with id and reason.
      * @param string $reason One of self::REASON_*.
      * @param int $now Epoch seconds to stamp.
      * @return void
      */
-    private static function touch(int $id, string $reason, int $now): void {
+    private static function touch(\stdClass $row, string $reason, int $now): void {
         global $DB;
+        if (in_array($row->reason, self::NEW_WORK, true) && !in_array($reason, self::NEW_WORK, true)) {
+            $reason = $row->reason;
+        }
         $DB->update_record('block_feedback_tracker_queue', (object) [
-            'id' => $id,
+            'id' => (int) $row->id,
             'reason' => $reason,
             'timeenqueued' => $now,
         ]);
     }
 
     /**
-     * Read up to $batchsize queued tuples in FIFO order. Does not remove them:
-     * {@see \block_feedback_tracker\task\recompute_one} retires each row once
-     * its recompute succeeds.
+     * Read up to $batchsize queued tuples: up to half of them the newest of
+     * {@see self::NEW_WORK}, and the rest the oldest of the whole queue.
+     *
+     * A pass over the site can queue thousands of tuples at once, which take
+     * many runs to drain; what a person has just done is dispatched by the
+     * next run all the same. The oldest keep the other half, so nothing waits
+     * for ever. The two take turns, so a run cut short by its time cap serves
+     * both, and a batch of one is read as two for the same reason.
+     *
+     * Does not remove them: {@see \block_feedback_tracker\task\recompute_one}
+     * retires each row once its recompute succeeds.
      *
      * @param int $batchsize
      * @return array<int, \stdClass>
      */
     public static function pop_batch(int $batchsize): array {
         global $DB;
-        return $DB->get_records(
+        $batchsize = max(2, $batchsize);
+        $share = intdiv($batchsize, 2);
+        [$insql, $params] = $DB->get_in_or_equal(self::NEW_WORK);
+        $new = $DB->get_records_select(
+            'block_feedback_tracker_queue',
+            "reason $insql",
+            $params,
+            'timeenqueued DESC, id DESC',
+            '*',
+            0,
+            $share
+        );
+        $oldest = $DB->get_records(
             'block_feedback_tracker_queue',
             null,
             'timeenqueued ASC, id ASC',
@@ -147,6 +212,19 @@ class dirty_queue {
             0,
             $batchsize
         );
+        $oldest = array_slice(array_diff_key($oldest, $new), 0, $batchsize - count($new), true);
+        $batch = [];
+        while ($new || $oldest) {
+            foreach ([&$new, &$oldest] as &$line) {
+                if ($line) {
+                    $id = array_key_first($line);
+                    $batch[$id] = $line[$id];
+                    unset($line[$id]);
+                }
+            }
+            unset($line);
+        }
+        return $batch;
     }
 
     /**

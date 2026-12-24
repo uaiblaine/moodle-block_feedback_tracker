@@ -70,6 +70,7 @@ final class process_memos_test extends \basic_testcase {
      * Static properties that are not memos, each with why the reset leaves it.
      */
     private const NOT_MEMOS = [
+        dirty_queue::class . '::bulk' => 'Not a cached answer: set only for the span of one walk, and put back when it throws.',
         removal_grace::class . '::uninstalling' => 'Not a cached answer: it records that this request uninstalls the plugin.',
         removal_grace::class . '::discardinginline' => 'Not a cached answer: set only for the span of one block deletion.',
     ];

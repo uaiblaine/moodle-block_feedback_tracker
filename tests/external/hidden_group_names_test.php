@@ -128,7 +128,7 @@ final class hidden_group_names_test extends \advanced_testcase {
      * @return void
      */
     protected function tearDown(): void {
-        unset($_POST['sesskey']);
+        unset($_POST['sesskey'], $_GET['courseid'], $_GET['groupid']);
         parent::tearDown();
     }
 
@@ -233,6 +233,60 @@ final class hidden_group_names_test extends \advanced_testcase {
 
         $this->may_see_hidden_groups(true);
         $this->assertSame([$this->groups['hidden'], $this->groups['open']], $order(), 'Control: the name counts.');
+    }
+
+    /**
+     * The drill-down page names a hidden group by its number too, for the whole course and filtered to that group.
+     * The control is the same page once the teacher may see hidden groups.
+     *
+     * @return void
+     */
+    public function test_the_drilldown_page_does_not_name_a_hidden_group(): void {
+        $number = responsiveness_payload::fallback_group_name($this->groups['hidden']);
+        foreach ([0, $this->groups['hidden']] as $groupid) {
+            $html = $this->drilldown_page($groupid);
+            $this->assertStringNotContainsString(self::HIDDEN, $html);
+            $this->assertStringContainsString($number, $html);
+        }
+
+        $this->may_see_hidden_groups(true);
+        $this->assertStringContainsString(self::HIDDEN, $this->drilldown_page(0), 'Control: may see hidden groups.');
+    }
+
+    /**
+     * A search meets students and activities only: the name of a hidden group finds nothing, so it cannot be guessed.
+     *
+     * @return void
+     */
+    public function test_a_search_does_not_confirm_a_hidden_name(): void {
+        $total = fn(string $needle): int => (int) $this->call('get_pending_submissions', [
+            'courseid' => (int) $this->course->id,
+            'search' => $needle,
+        ])['total'];
+        $activity = get_fast_modinfo($this->course)->get_instances_of('assign');
+        $this->assertSame(2, $total(reset($activity)->name), 'Control: the search finds rows.');
+        $this->assertSame(0, $total(self::HIDDEN));
+    }
+
+    /**
+     * Run pages/group_drilldown.php as the teacher.
+     *
+     * @param int $groupid The page's group filter, 0 for every group.
+     * @return string The page.
+     */
+    private function drilldown_page(int $groupid): string {
+        global $CFG, $DB, $OUTPUT, $PAGE, $SITE, $USER, $SESSION, $COURSE;
+        $PAGE = new \moodle_page();
+        $OUTPUT = new \core\output\bootstrap_renderer();
+        $_GET['courseid'] = (int) $this->course->id;
+        $_GET['groupid'] = $groupid;
+        ob_start();
+        try {
+            require($CFG->dirroot . '/blocks/feedback_tracker/pages/group_drilldown.php');
+        } finally {
+            $html = (string) ob_get_clean();
+        }
+        return $html;
     }
 
     /**

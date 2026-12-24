@@ -68,6 +68,9 @@ class submission_ledger {
      */
     public const ALLOC_SOURCE_LATE = 'late';
 
+    /** @var int Most members whose ids go into a statement as a list, instead of the query that found them. */
+    private const LISTED_MEMBERS = 1000;
+
     /** The ledger columns {@see self::measure_again()} reads. */
     public const MEASURED_FIELDS = 'id, courseid, groupid, timesubmitted, timegraded, timemarked,
         timeallocated, timeallocmarker, allocattrib';
@@ -322,46 +325,59 @@ class submission_ledger {
 
         $isgradable = self::is_activity_gradable($assign);
 
-        /* Resolve the current measurement cycle. Only the highest cycle of a
-         * tuple is ever written; lower ones are closed history. */
+        /* Resolve the cycle this write concerns. For a student who never
+         * changed team it is the highest one; lower ones are closed history. */
         $rows = $DB->get_records(
             'block_feedback_tracker_sub',
             ['cmid' => $cmid, 'userid' => $userid, 'attemptnumber' => $attemptnumber],
             'cycle DESC',
             'id, cycle, submissionstatus, timesubmitted, timegraded, timemarked, timereleased,
              timeclosed, closedsource, timedismissed, timeallocated, timeallocmarker,
-             allocmarkerid, allocattrib, timeopens, timecloses, timecutoff, hasrule',
-            0,
-            1
+             allocmarkerid, allocattrib, timeopens, timecloses, timecutoff, hasrule, teamgroupid, timecreated'
         );
-        $existing = $rows ? reset($rows) : null;
+        $inteams = !empty($assign->teamsubmission);
+        $decision = team_cycles::decide($rows, $teamgroupid, $livesubmitted, $assign, $grade, $flags);
 
-        $cycle = 0;
+        /* Nothing to write: a dismissed cycle ({@see legacy_dismissal}) stays
+         * out of every population, and another team's answer stays as it was
+         * recorded. Only the attempt and the live row are kept in step. */
+        if ($decision['action'] === team_cycles::LEAVE) {
+            self::set_islatest($cmid, $userid, $attemptnumber, $latest, $inteams);
+            if ($decision['current']) {
+                self::set_current($cmid, $userid, $attemptnumber, (int) $decision['row']->cycle);
+            }
+            return (int) $decision['row']->id;
+        }
+
+        $existing = $decision['action'] === team_cycles::WRITE ? $decision['row'] : null;
+        $newcycle = $existing === null && $rows;
+        $nextcycle = $rows ? (int) reset($rows)->cycle + 1 : 0;
+        $cycle = $nextcycle;
         $timesubmitted = $livesubmitted;
         $storedclosed = null;
         $storedreleased = null;
         $storedstudentclosed = null;
         $storedsource = null;
-        $newcycle = false;
 
-        /* A dismissed cycle ({@see legacy_dismissal}) stays out of every
-         * population, so it is never rewritten: a re-derivation would put it
-         * back as current and pending. Only work saved after the dismissal
-         * reopens the attempt, in a cycle of its own, as work saved after a
-         * mark does. A mark made after the dismissal answers nothing that is
-         * still listed, so it is not measured. */
-        if ($existing !== null && $existing->timedismissed !== null) {
-            if ($livesubmitted <= (int) $existing->timedismissed) {
-                self::set_islatest($cmid, $userid, $attemptnumber, $latest);
-                return (int) $existing->id;
-            }
-            $cycle = (int) $existing->cycle + 1;
-            $existing = null;
-            $newcycle = true;
+        if ($existing === null && $inteams && $status === submission_status::SUBMITTED) {
+            $timesubmitted = self::team_hand_in(
+                $cmid,
+                $userid,
+                $teamgroupid,
+                $attemptnumber,
+                $livesubmitted,
+                $decision['answered']
+            );
+        }
+        if ($decision['given'] !== null) {
+            // Core may have restamped the mark since it was given.
+            $grade = clone $grade;
+            $grade->timemodified = $decision['given'];
         }
 
         if ($existing !== null) {
             $cycle = (int) $existing->cycle;
+            $sameteam = !$inteams || (int) $existing->teamgroupid === $teamgroupid;
             $prevsubmitted = (int) $existing->timesubmitted;
             $prevmarked = $existing->timemarked !== null ? (int) $existing->timemarked : 0;
             /* A gradebook closure never touched {assign_grades}, so it leaves
@@ -383,7 +399,7 @@ class submission_ledger {
                  * closed one. Keyed on timemarked, not timegraded, so a
                  * marking-workflow row marked but never released is detected
                  * too. */
-                $cycle++;
+                $cycle = $nextcycle;
                 $existing = null;
                 $newcycle = true;
                 $timesubmitted = $livesubmitted;
@@ -393,14 +409,15 @@ class submission_ledger {
                 $storedstudentclosed = $existing->timeclosed !== null ? (int) $existing->timeclosed : null;
                 $storedsource = $existing->closedsource !== null ? (string) $existing->closedsource : null;
                 if (
-                    $prevsubmitted > 0
+                    $sameteam
+                    && $prevsubmitted > 0
                     && (string) $existing->submissionstatus === submission_status::SUBMITTED
                     && $status === submission_status::SUBMITTED
                 ) {
                     /* The clock starts at hand-in; later edits inside the same
                      * open cycle must not move it. A draft that becomes
                      * submitted does move it, because the work only arrives on
-                     * submit. */
+                     * submit, and so does open work that is another team's now. */
                     $timesubmitted = min($prevsubmitted, $livesubmitted);
                 }
             }
@@ -549,6 +566,21 @@ class submission_ledger {
          * otherwise close a resubmission's new cycle before it began: a
          * zero-hour interval, which bands as the best possible result. */
         $respondedat = $gradebook['respondedat'] !== null ? (int) $gradebook['respondedat'] : null;
+        if (
+            $respondedat !== null
+            && $respondedat > $timesubmitted
+            && $inteams
+            && team_cycles::gradebook_is_for_another_team(
+                $cmid,
+                $userid,
+                $teamgroupid,
+                $timesubmitted,
+                $existing !== null ? (int) $existing->timecreated : time(),
+                $respondedat
+            )
+        ) {
+            $respondedat = null;
+        }
         if ($respondedat !== null && $respondedat > $timesubmitted) {
             if ($timeclosed === null || $respondedat < $timeclosed) {
                 $timeclosed = $respondedat;
@@ -600,11 +632,24 @@ class submission_ledger {
                     'allocattrib' => null,
                 ];
             }
-            if ($attribution !== null) {
-                $existing = clone $existing;
-                $existing->timeallocmarker = $attribution['timeallocmarker'];
-                $existing->allocattrib = $attribution['allocattrib'];
+        } else if ($storedclosed !== null && $timegraded === null && $existing->timeallocated !== null) {
+            /* Open again. An allocation made after the answer left this row
+             * alone ({@see self::stamp_allocation_for_user()}), so the marker
+             * is read now; when they were allocated was not recorded. */
+            $marker = self::allocated_marker_id((int) $assign->id, $userid, false);
+            if ($marker > 0 && $marker !== (int) $existing->allocmarkerid) {
+                $attribution = [
+                    'allocmarkerid' => $marker,
+                    'timeallocmarker' => time(),
+                    'allocattrib' => null,
+                    'allocsource' => self::ALLOC_SOURCE_RECONCILED,
+                ];
             }
+        }
+        if ($attribution !== null) {
+            $existing = clone $existing;
+            $existing->timeallocmarker = $attribution['timeallocmarker'];
+            $existing->allocattrib = $attribution['allocattrib'];
         }
 
         /* The response interval split by owner (see allocation_measures()); the
@@ -681,6 +726,9 @@ class submission_ledger {
             $record->allocmarkerid = $attribution['allocmarkerid'];
             $record->timeallocmarker = $attribution['timeallocmarker'];
             $record->allocattrib = $attribution['allocattrib'];
+            if (isset($attribution['allocsource'])) {
+                $record->allocsource = $attribution['allocsource'];
+            }
         }
 
         $inserted = false;
@@ -728,15 +776,9 @@ class submission_ledger {
             }
         }
 
-        self::set_islatest($cmid, $userid, $attemptnumber, $latest);
-        if ($newcycle) {
-            $DB->set_field_select(
-                'block_feedback_tracker_sub',
-                'iscurrent',
-                0,
-                'cmid = :cmid AND userid = :userid AND attemptnumber = :att AND cycle < :cycle',
-                ['cmid' => $cmid, 'userid' => $userid, 'att' => $attemptnumber, 'cycle' => $cycle]
-            );
+        self::set_islatest($cmid, $userid, $attemptnumber, $latest, $inteams);
+        if ($newcycle || ($inteams && count($rows) > 1)) {
+            self::set_current($cmid, $userid, $attemptnumber, $cycle);
         }
 
         /* A new cycle inherits the markers already allocated
@@ -756,6 +798,192 @@ class submission_ledger {
     }
 
     /**
+     * When the team a member joins handed in, as its other members' rows have it.
+     *
+     * Core keeps the last save only, while a member's clock starts at the first
+     * hand-in of the cycle; one who joins later waits from the same instant as
+     * the others. A team that saved again after the member's last answer is
+     * waiting from that save as far as this member goes. A row answered before
+     * the last save tells of an earlier hand-in.
+     *
+     * @param int $cmid
+     * @param int $userid The member, whose own rows are not asked.
+     * @param int $teamgroupid
+     * @param int $attemptnumber
+     * @param int $livesubmitted The team's last save.
+     * @param int $answered When another team's work was last answered to this member, 0 when none was.
+     * @return int
+     */
+    private static function team_hand_in(
+        int $cmid,
+        int $userid,
+        int $teamgroupid,
+        int $attemptnumber,
+        int $livesubmitted,
+        int $answered
+    ): int {
+        global $DB;
+        $first = (int) $DB->get_field_select(
+            'block_feedback_tracker_sub',
+            'MAX(timesubmitted)',
+            'cmid = :cmid AND userid <> :userid AND attemptnumber = :att AND teamgroupid = :team AND iscurrent = 1
+             AND submissionstatus = :status AND timesubmitted <= :live AND (timegraded IS NULL OR timegraded >= :saved)',
+            [
+                'cmid' => $cmid,
+                'userid' => $userid,
+                'att' => $attemptnumber,
+                'team' => $teamgroupid,
+                'status' => submission_status::SUBMITTED,
+                'live' => $livesubmitted,
+                'saved' => $livesubmitted,
+            ]
+        );
+        return $first > 0 && ($livesubmitted <= $answered || $first > $answered) ? $first : $livesubmitted;
+    }
+
+    /**
+     * A filter over teams: whether a repair of one would write a row, by the
+     * writer's own rules.
+     *
+     * The members of every team asked about are read once per activity, when
+     * the filter first meets the activity.
+     *
+     * @param array $rows The teams, each with cmid, groupid (0 for the default team), attemptnumber and timemodified (its
+     *                    last hand-in).
+     * @return \Closure Takes one of the rows, returns bool.
+     */
+    public static function teams_awaiting_rows(array $rows): \Closure {
+        $asked = [];
+        foreach ($rows as $row) {
+            $asked[(int) $row->cmid][(int) $row->groupid] = (int) $row->groupid;
+        }
+        $activities = [];
+        return static function (\stdClass $row) use ($asked, &$activities): bool {
+            global $DB;
+            $cmid = (int) $row->cmid;
+            if (!array_key_exists($cmid, $activities)) {
+                $cm = self::resolve_assign_cm($cmid);
+                $assign = $cm ? $DB->get_record('assign', ['id' => $cm->instance]) : false;
+                $activities[$cmid] = $assign && !empty($assign->teamsubmission)
+                    ? [$assign, (int) $cm->course, self::team_members($assign, (int) $cm->course, array_values($asked[$cmid]))]
+                    : null;
+            }
+            if ($activities[$cmid] === null) {
+                return false;
+            }
+            [$assign, $courseid, $members] = $activities[$cmid];
+            $groupid = (int) $row->groupid;
+            foreach ($members[$groupid] as $memberid) {
+                if (
+                    !self::should_skip_submitter($courseid, $memberid)
+                    && self::would_write($cmid, $assign, $memberid, (int) $row->attemptnumber, $groupid, (int) $row->timemodified)
+                ) {
+                    return true;
+                }
+            }
+            return false;
+        };
+    }
+
+    /**
+     * Whether the writer would write the work of a ledger row's team for its student, or leave it as it stands.
+     *
+     * @param \stdClass $row A team row with cmid, userid, attemptnumber and teamgroupid, whose student is in the team.
+     * @return bool
+     */
+    public static function awaits_write(\stdClass $row): bool {
+        global $DB;
+        $cm = self::resolve_assign_cm((int) $row->cmid);
+        $assign = $cm ? $DB->get_record('assign', ['id' => $cm->instance]) : false;
+        if (!$assign) {
+            return false;
+        }
+        $handin = $DB->get_field('assign_submission', 'timemodified', [
+            'assignment' => $assign->id,
+            'groupid' => (int) $row->teamgroupid,
+            'userid' => 0,
+            'attemptnumber' => (int) $row->attemptnumber,
+        ]);
+        return $handin !== false && self::would_write(
+            (int) $row->cmid,
+            $assign,
+            (int) $row->userid,
+            (int) $row->attemptnumber,
+            (int) $row->teamgroupid,
+            (int) $handin
+        );
+    }
+
+    /**
+     * The writer's own decision about one member of a team, asked without writing.
+     *
+     * @param int $cmid
+     * @param \stdClass $assign The {assign} row.
+     * @param int $userid
+     * @param int $attemptnumber
+     * @param int $groupid The team.
+     * @param int $handin When it last handed in.
+     * @return bool
+     */
+    private static function would_write(
+        int $cmid,
+        \stdClass $assign,
+        int $userid,
+        int $attemptnumber,
+        int $groupid,
+        int $handin
+    ): bool {
+        global $DB;
+        $rows = $DB->get_records(
+            'block_feedback_tracker_sub',
+            ['cmid' => $cmid, 'userid' => $userid, 'attemptnumber' => $attemptnumber],
+            'cycle DESC'
+        );
+        if (!$rows) {
+            return true;
+        }
+        $attempt = ['assignment' => $assign->id, 'userid' => $userid, 'attemptnumber' => $attemptnumber];
+        $decision = team_cycles::decide(
+            $rows,
+            $groupid,
+            $handin,
+            $assign,
+            $DB->get_record('assign_grades', $attempt) ?: null,
+            $DB->get_record('assign_user_flags', ['assignment' => $assign->id, 'userid' => $userid]) ?: null
+        );
+        return $decision['action'] !== team_cycles::LEAVE;
+    }
+
+    /**
+     * The attempt core considers a student's latest.
+     *
+     * A team's attempts are those of its container row: core keeps a row of the
+     * student's own only for a member who saved.
+     *
+     * @param int $cmid
+     * @param int $userid
+     * @return int|null Null when there is no submission.
+     */
+    public static function latest_attempt_number(int $cmid, int $userid): ?int {
+        global $DB;
+        $cm = self::resolve_assign_cm($cmid);
+        $assign = $cm ? $DB->get_record('assign', ['id' => $cm->instance]) : false;
+        if (!$assign) {
+            return null;
+        }
+        $where = ['assignment' => (int) $assign->id, 'userid' => $userid];
+        if (!empty($assign->teamsubmission)) {
+            $team = self::team_group_for_user($assign, (int) $cm->course, $userid);
+            if ($team === null) {
+                return null;
+            }
+            $where = ['assignment' => (int) $assign->id, 'userid' => 0, 'groupid' => $team];
+        }
+        $rows = $DB->get_records('assign_submission', $where, 'latest DESC, attemptnumber DESC', 'id, attemptnumber', 0, 1);
+        return $rows ? (int) reset($rows)->attemptnumber : null;
+    }
+
+    /**
      * Mirror assign_submission.latest onto every cycle of one attempt.
      *
      * islatest is an attempt-wide fact, so it is maintained set-based across
@@ -763,20 +991,63 @@ class submission_ledger {
      * superseded attempt whose cycle-0 row still claimed islatest = 1 would
      * stay pending for ever.
      *
+     * In a team activity a student may hold rows of another team, whose latest
+     * attempt is another one: the attempt that is the latest now takes the
+     * flag off the others, or both would count.
+     *
      * @param int $cmid
      * @param int $userid
      * @param int $attemptnumber
      * @param int $latest assign_submission.latest of the authoritative row.
+     * @param bool $inteams Whether the activity takes team submissions.
      * @return void
      */
-    private static function set_islatest(int $cmid, int $userid, int $attemptnumber, int $latest): void {
+    private static function set_islatest(int $cmid, int $userid, int $attemptnumber, int $latest, bool $inteams = false): void {
         global $DB;
+        if ($inteams && $latest === 1) {
+            $DB->set_field_select(
+                'block_feedback_tracker_sub',
+                'islatest',
+                0,
+                'cmid = :cmid AND userid = :userid AND attemptnumber <> :att AND islatest = 1',
+                ['cmid' => $cmid, 'userid' => $userid, 'att' => $attemptnumber]
+            );
+        }
         $DB->set_field_select(
             'block_feedback_tracker_sub',
             'islatest',
             $latest,
             'cmid = :cmid AND userid = :userid AND attemptnumber = :att',
             ['cmid' => $cmid, 'userid' => $userid, 'att' => $attemptnumber]
+        );
+    }
+
+    /**
+     * Make one cycle of an attempt the live one.
+     *
+     * @param int $cmid
+     * @param int $userid
+     * @param int $attemptnumber
+     * @param int $cycle
+     * @return void
+     */
+    private static function set_current(int $cmid, int $userid, int $attemptnumber, int $cycle): void {
+        global $DB;
+        $where = 'cmid = :cmid AND userid = :userid AND attemptnumber = :att';
+        $params = ['cmid' => $cmid, 'userid' => $userid, 'att' => $attemptnumber, 'cycle' => $cycle];
+        $DB->set_field_select(
+            'block_feedback_tracker_sub',
+            'iscurrent',
+            0,
+            "$where AND cycle <> :cycle AND iscurrent = 1",
+            $params
+        );
+        $DB->set_field_select(
+            'block_feedback_tracker_sub',
+            'iscurrent',
+            1,
+            "$where AND cycle = :cycle AND iscurrent = 0",
+            $params
         );
     }
 
@@ -1239,41 +1510,70 @@ class submission_ledger {
     /**
      * Enrolled, active members whose work the given team submission covers.
      *
-     * For a real group that is its membership; for the default group (0) it is
-     * every participant who is not in exactly one group of the activity's
-     * grouping, which is the same rule core applies in
-     * `assign::get_submission_group_members()`. Each participant is resolved
-     * as {@see self::team_group_for_user()} resolves one, from memberships
-     * loaded once for the whole course.
-     *
      * @param \stdClass $assign The {assign} row.
      * @param int $courseid
      * @param int $groupid
      * @return array Member user ids.
      */
     private static function team_member_ids(\stdClass $assign, int $courseid, int $groupid): array {
+        return self::team_members($assign, $courseid, [$groupid])[$groupid];
+    }
+
+    /**
+     * The members of several teams of one activity.
+     *
+     * For a real group that is its membership; for the default group (0) it is
+     * every participant who is not in exactly one group of the activity's
+     * grouping, which is the same rule core applies in
+     * `assign::get_submission_group_members()`. Each participant is resolved
+     * as {@see self::team_group_for_user()} resolves one, from the memberships
+     * of every candidate read in one query.
+     *
+     * @param \stdClass $assign The {assign} row.
+     * @param int $courseid
+     * @param int[] $groupids
+     * @return array Member user ids by group id, every id asked for present.
+     */
+    private static function team_members(\stdClass $assign, int $courseid, array $groupids): array {
         global $DB;
 
+        $out = array_fill_keys($groupids, []);
         try {
             $context = \context_course::instance($courseid);
         } catch (\Throwable $e) {
-            return [];
+            return $out;
         }
-        [$esql, $params] = get_enrolled_sql($context, 'mod/assign:submit', 0, true);
+        /* As get_enrolled_sql() writes it, narrowed to the teams: a release asks
+         * for one, and reading a course of 100,000 for each student released
+         * took half a second. The default team has no membership to narrow by.
+         * Core's own group argument would hide members of a group from
+         * whoever may not see them. */
+        $join = get_enrolled_with_capabilities_join($context, 'bftm', 'mod/assign:submit', 0, true);
+        $esql = "SELECT DISTINCT bftmu.id FROM {user} bftmu $join->joins WHERE $join->wheres";
+        $params = $join->params;
+        if (!in_array(0, $groupids, true)) {
+            [$tsql, $tparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, 'bftt');
+            $esql .= " AND bftmu.id IN (SELECT tm.userid FROM {groups_members} tm WHERE tm.groupid $tsql)";
+            $params += $tparams;
+        }
         $enrolled = $DB->get_fieldset_sql("SELECT e.id FROM ($esql) e", $params);
         if (empty($enrolled)) {
-            return [];
+            return $out;
+        }
+        if (count($enrolled) <= self::LISTED_MEMBERS) {
+            // The enrolment and capability joins are not paid twice for a team.
+            [$esql, $params] = $DB->get_in_or_equal($enrolled, SQL_PARAMS_NAMED, 'bfte');
+            $esql = "SELECT u.id FROM {user} u WHERE u.id $esql";
         }
 
         $groupsof = self::team_groups_by_user($assign, $context, $esql, $params);
         $defaultgroup = empty($assign->preventsubmissionnotingroup) ? 0 : null;
-        $out = [];
         foreach ($enrolled as $userid) {
             $userid = (int) $userid;
             $groups = $groupsof[$userid] ?? [];
             $team = count($groups) === 1 ? $groups[0] : $defaultgroup;
-            if ($team === $groupid) {
-                $out[] = $userid;
+            if ($team !== null && array_key_exists($team, $out)) {
+                $out[$team][] = $userid;
             }
         }
         return $out;
@@ -1437,7 +1737,7 @@ class submission_ledger {
      *
      * The upsert only ever touches the current cycle of the latest attempt,
      * but a release covers whatever that student had marked and unreleased —
-     * earlier cycles, earlier attempts. mod_assign records no release
+     * earlier cycles, earlier attempts, a team they have left. mod_assign records no release
      * timestamp of its own, so an unobserved release is lost for good; this
      * writes it wherever it applies while the event is in hand.
      *
@@ -1449,7 +1749,7 @@ class submission_ledger {
     public static function stamp_release_for_user(int $cmid, int $userid, int $when): void {
         global $DB;
 
-        $params = ['when' => $when, 'cmid' => $cmid, 'userid' => $userid];
+        $params = ['cmid' => $cmid, 'userid' => $userid];
         /* timeclosed and closedsource go through COALESCE: a cycle the
          * gradebook already closed carries a timeclosed with no timereleased,
          * and a plain assignment would move that recorded response later,
@@ -1465,6 +1765,7 @@ class submission_ledger {
               WHERE cmid = :cmid AND userid = :userid
                 AND timemarked IS NOT NULL AND timereleased IS NULL',
             $params + [
+                'when' => $when,
                 'when2' => $when,
                 'src' => gradebook_response::SOURCE_ASSIGN,
                 'released' => grading_state::WORKFLOW_RELEASED,
@@ -1477,7 +1778,7 @@ class submission_ledger {
         $closing = $DB->get_records_select(
             'block_feedback_tracker_sub',
             'cmid = :cmid AND userid = :userid AND timemarked IS NOT NULL AND timegraded IS NULL',
-            ['cmid' => $cmid, 'userid' => $userid],
+            $params,
             '',
             self::MEASURED_FIELDS
         );
@@ -1515,11 +1816,15 @@ class submission_ledger {
      * a queue they did not cause. The marker id is re-read from core rather
      * than taken from the event payload; see allocated_marker_id().
      *
-     * A cycle whose responsible marker is already decided (`allocattrib` set,
-     * owner decision D1) keeps its marker and clock: only build_and_store()
-     * changes them, and only when the activity withdraws the agreed grade. A
-     * missing first allocation is still stamped there, since the queue is not
-     * the marker's.
+     * A cycle whose responsible marker is already decided keeps its marker and
+     * clock: one with `allocattrib` set (owner decision D1), and an answered
+     * one that had a marker, or that nobody was allocated to when it was
+     * answered. The new marker did not give that answer; their work is an open
+     * cycle or a later one. Only build_and_store() changes them, when the
+     * activity withdraws the grade. A missing first allocation is still
+     * stamped there, since the queue is not the marker's and the reconciler
+     * looks for it; one that the reconciler finds may have been made before
+     * the answer, so that one names its marker.
      *
      * @param int $cmid
      * @param int $userid
@@ -1560,7 +1865,14 @@ class submission_ledger {
         );
         $tuples = [];
         foreach ($rows as $row) {
-            $decided = $row->allocattrib !== null;
+            $decided = $row->allocattrib !== null || (
+                $row->timegraded !== null
+                && ($row->timeallocated !== null
+                    || ($source === self::ALLOC_SOURCE_OBSERVED && $when > (int) $row->timegraded))
+            );
+            if ($decided && $row->timeallocated !== null) {
+                continue;
+            }
             $update = (object) [
                 'id' => (int) $row->id,
                 'timemodified' => time(),
@@ -1674,9 +1986,9 @@ class submission_ledger {
      * A team's hand-in is one row in core and one per member here, written for
      * the members of that moment. Somebody who changes team afterwards answers
      * for the new team's work: an open row of another team goes, and the work
-     * the new team has already handed in gets this member's row. A row already
-     * answered is history and stays, unless the new team handed in after that
-     * answer, which opens a cycle as any later hand-in does.
+     * the new team has already handed in is offered to the writer, which decides
+     * with {@see team_cycles} whether this member gets a row for it. A row
+     * already answered is history and stays, a mark not released yet included.
      *
      * Reads are per user and per distinct grouping the course's team activities
      * use, never per member of a team; writes are this user's rows.
@@ -1710,41 +2022,61 @@ class submission_ledger {
         }
 
         $moved = [];
-        $answered = [];
+        $left = [];
         $settled = [];
         $rows = $DB->get_records(
             'block_feedback_tracker_sub',
             ['courseid' => $courseid, 'userid' => $userid],
-            '',
-            'id, cmid, attemptnumber, islatest, iscurrent, teamgroupid, timegraded, timemarked, timedismissed'
+            'cycle ASC',
+            'id, cmid, attemptnumber, cycle, islatest, iscurrent, teamgroupid, timegraded, timemarked, timedismissed'
         );
         foreach ($rows as $row) {
             $cmid = (int) $row->cmid;
-            if (!array_key_exists($cmid, $teams)) {
+            if (!array_key_exists($cmid, $teams) || (int) $row->iscurrent === 0) {
                 continue;
             }
             $attempt = $cmid . ':' . (int) $row->attemptnumber;
-            // An earlier cycle is history whatever its team: the writer would rewrite it once the open one is gone.
-            $past = (int) $row->iscurrent === 0;
-            if (!$past && $teams[$cmid] !== null && (int) $row->teamgroupid === $teams[$cmid]) {
-                $settled[$attempt] = true;
-            } else if ($past || $row->timegraded !== null || $row->timedismissed !== null) {
-                $answered[$attempt] = max(
-                    $answered[$attempt] ?? 0,
-                    (int) $row->timegraded,
-                    (int) $row->timemarked,
-                    (int) $row->timedismissed
-                );
-            } else if ((int) $row->islatest === 1) {
+            $open = team_cycles::answered_at($row) === 0 && $row->timedismissed === null;
+            if ($teams[$cmid] !== null && (int) $row->teamgroupid === $teams[$cmid]) {
+                // An answer still counts as settled while the activity has not taken its mark back.
+                $settled[$attempt] = $open || $row->timemarked === null
+                    || self::mark_stands($assigns[$cmid], $userid, (int) $row->attemptnumber);
+            } else if ($open && (int) $row->islatest === 1) {
                 $moved[] = (int) $row->id;
+                $left[$attempt] = $row;
             }
         }
         if ($moved) {
             [$insql, $params] = $DB->get_in_or_equal($moved, SQL_PARAMS_NAMED, 'mv');
             self::delete_rows_and_requeue("id $insql", $params, dirty_queue::REASON_SUBMISSION);
         }
+        foreach ($rows as $row) {
+            // The answer before the open cycle that went is the member's live row again. Cycles come in order.
+            $gone = $left[(int) $row->cmid . ':' . (int) $row->attemptnumber] ?? null;
+            if ($gone !== null && (int) $row->cycle < (int) $gone->cycle && $row->timedismissed === null) {
+                self::set_current((int) $row->cmid, $userid, (int) $row->attemptnumber, (int) $row->cycle);
+            }
+        }
 
-        self::join_team_hand_ins($courseid, $userid, $assigns, $teams, $settled, $answered);
+        self::join_team_hand_ins($courseid, $userid, $assigns, $teams, array_filter($settled));
+    }
+
+    /**
+     * Whether the activity still holds a mark for one attempt of a student.
+     *
+     * @param \stdClass $assign The {assign} row.
+     * @param int $userid
+     * @param int $attemptnumber
+     * @return bool
+     */
+    private static function mark_stands(\stdClass $assign, int $userid, int $attemptnumber): bool {
+        global $DB;
+        $grade = $DB->get_field('assign_grades', 'grade', [
+            'assignment' => (int) $assign->id,
+            'userid' => $userid,
+            'attemptnumber' => $attemptnumber,
+        ]);
+        return $grade !== false && (!self::is_activity_gradable($assign) || ($grade !== null && (float) $grade >= 0.0));
     }
 
     /**
@@ -1757,8 +2089,7 @@ class submission_ledger {
      * @param int $userid
      * @param array $assigns The course's team {assign} rows, by course module id.
      * @param array $teams The user's team in each: a group id, 0 for the default group, null for none.
-     * @param array $settled "cmid:attempt" keys that already have a row of the team.
-     * @param array $answered When the rows kept from another team were answered, by the same key.
+     * @param array $settled "cmid:attempt" keys whose live row is the team's and needs nothing.
      * @return void
      */
     private static function join_team_hand_ins(
@@ -1766,8 +2097,7 @@ class submission_ledger {
         int $userid,
         array $assigns,
         array $teams,
-        array $settled,
-        array $answered
+        array $settled
     ): void {
         global $DB;
         $teams = array_filter($teams, static fn($team): bool => $team !== null);
@@ -1795,11 +2125,12 @@ class submission_ledger {
             $cmid = $cmids[(int) $handin->assignment];
             $attemptnumber = (int) $handin->attemptnumber;
             $attempt = $cmid . ':' . $attemptnumber;
-            if (
-                (int) $handin->groupid !== $teams[$cmid]
-                || isset($settled[$attempt])
-                || (int) $handin->timemodified <= ($answered[$attempt] ?? 0)
-            ) {
+            if ((int) $handin->groupid !== $teams[$cmid]) {
+                continue;
+            }
+            if (isset($settled[$attempt])) {
+                // Another team's later attempt may have taken the flag off it.
+                self::set_islatest($cmid, $userid, $attemptnumber, 1, true);
                 continue;
             }
             $grade = $DB->get_record('assign_grades', [
@@ -1949,7 +2280,7 @@ class submission_ledger {
             ];
         }
         foreach ($tuples as [$courseid, $groupid]) {
-            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_SUBMISSION);
+            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_BULK);
         }
     }
 
