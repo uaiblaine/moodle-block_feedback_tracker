@@ -35,17 +35,16 @@ use block_feedback_tracker\task\drain_queue;
 use block_feedback_tracker\task\recompute_one;
 use block_feedback_tracker\task\recompute_pending;
 use block_feedback_tracker\task\remeasure_scope;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A calendar correction reaches the graded work of the recent window, and no older one.
  *
  * Every case has work handed in on a Tuesday at 09:00 and answered that Thursday at 09:00, which is two working days
  * of ten hours, until the Wednesday between becomes a holiday.
+ *
+ * @covers \block_feedback_tracker\local\sla\graded_recomputer
+ * @covers \block_feedback_tracker\task\remeasure_scope
  */
-#[CoversClass(graded_recomputer::class)]
-#[CoversClass(remeasure_scope::class)]
 final class graded_recomputer_test extends \advanced_testcase {
     /** @var \DateTimeImmutable Midnight of the Wednesday in question. */
     private \DateTimeImmutable $wednesday;
@@ -254,11 +253,11 @@ final class graded_recomputer_test extends \advanced_testcase {
     /**
      * Answered work is measured again where the pause applies, and left alone elsewhere.
      *
+     * @dataProvider pause_scopes
      * @param string $level
      * @param string[] $reached
      * @return void
      */
-    #[DataProvider('pause_scopes')]
     public function test_a_pause_measures_its_own_scope_again(string $level, array $reached): void {
         global $DB;
         [$ids, $scopeids] = $this->scoped_rows();

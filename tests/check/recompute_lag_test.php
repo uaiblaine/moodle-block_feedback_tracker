@@ -31,8 +31,6 @@ use advanced_testcase;
 use block_feedback_tracker\local\sla\dirty_queue;
 use core\check\manager;
 use core\check\result;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\CoversFunction;
 
 /**
  * The check warns about work cron has left behind, and only about that.
@@ -41,9 +39,9 @@ use PHPUnit\Framework\Attributes\CoversFunction;
  * @category   test
  * @copyright  2026 Anderson Blaine <anderson@blaine.com.br>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers \block_feedback_tracker\check\status\recompute_lag
+ * @covers ::block_feedback_tracker_status_checks
  */
-#[CoversClass(recompute_lag::class)]
-#[CoversFunction('block_feedback_tracker_status_checks')]
 final class recompute_lag_test extends advanced_testcase {
     /**
      * The status the check gives now.

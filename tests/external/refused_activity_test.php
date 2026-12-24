@@ -26,20 +26,17 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\external;
 
-use block_feedback_tracker\local\grading\activity_access;
-use block_feedback_tracker\local\sla\submission_browser;
 use core_external\external_api;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A site can take one activity away from a teacher. The lists of the plugin
  * leave it out for that teacher and keep it for everybody else.
+ *
+ * @covers \block_feedback_tracker\local\grading\activity_access
+ * @covers \block_feedback_tracker\local\sla\submission_browser
+ * @covers \block_feedback_tracker\external\get_grader_priority_list
+ * @covers \block_feedback_tracker\external\get_pause_timeline
  */
-#[CoversClass(activity_access::class)]
-#[CoversClass(submission_browser::class)]
-#[CoversClass(get_grader_priority_list::class)]
-#[CoversClass(get_pause_timeline::class)]
 final class refused_activity_test extends \advanced_testcase {
     /** @var \stdClass The tracked course. */
     private \stdClass $course;
@@ -165,10 +162,10 @@ final class refused_activity_test extends \advanced_testcase {
     /**
      * An override in the activity removes its rows, and only from the role it names.
      *
+     * @dataProvider refusals
      * @param string $capability
      * @return void
      */
-    #[DataProvider('refusals')]
     public function test_an_override_leaves_the_activity_out(string $capability): void {
         $teacher = $this->generator()->create_user_in_role((int) $this->course->id, 'editingteacher');
         $manager = $this->generator()->create_user_in_role((int) $this->course->id, 'manager');

@@ -16,9 +16,6 @@
 
 namespace block_feedback_tracker\local;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-
 /**
  * Tests for the plain spelling of a name, under both values of formatstringstriptags.
  *
@@ -28,8 +25,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * @package    block_feedback_tracker
  * @copyright  2026 Anderson Blaine
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers \block_feedback_tracker\local\plaintext
  */
-#[CoversClass(plaintext::class)]
 final class plaintext_test extends \advanced_testcase {
     /**
      * Stored names and the text a reader sees on a site with formatstringstriptags off.
@@ -55,11 +52,11 @@ final class plaintext_test extends \advanced_testcase {
     /**
      * With the setting off the value is the text, and PARAM_TEXT accepts it as it is.
      *
+     * @dataProvider names_provider
      * @param string $stored The stored name.
      * @param string $expected The plain spelling.
      * @return void
      */
-    #[DataProvider('names_provider')]
     public function test_setting_off_gives_the_text(string $stored, string $expected): void {
         $this->resetAfterTest();
         set_config('formatstringstriptags', 0);
@@ -74,10 +71,10 @@ final class plaintext_test extends \advanced_testcase {
     /**
      * With the setting on, the default, the value is what format_string() returns, byte for byte.
      *
+     * @dataProvider names_provider
      * @param string $stored The stored name.
      * @return void
      */
-    #[DataProvider('names_provider')]
     public function test_setting_on_changes_nothing(string $stored): void {
         $this->resetAfterTest();
         set_config('formatstringstriptags', 1);

@@ -10,7 +10,7 @@ Moodle version**: this checkout, `MOODLE_405_STABLE`, is the Moodle 4.5 branch
 (`$plugin->requires = 2024100700`, `$plugin->supported = [405, 405]`); `main` is the
 Moodle 5.3 branch, the same commit as `MOODLE_503_STABLE`; `MOODLE_502_STABLE` is 5.2 and `MOODLE_501_STABLE` is 5.1. New
 work lands on `main` and is backported here. Releases follow the fleet
-pattern: one per branch, tagged `v<moodle>-r<N>` (this branch: `v4.5-r1`), the
+pattern: one per branch, tagged `v<moodle>.0.<N>` (this branch: `v4.5.0.5`; `v4.5-r4` and older kept their names), the
 same name in `$plugin->release`, with the `git archive` zip of the tag
 attached. CI is the
 **moodle-an-hochschulen/moodle-workflows** reusable workflow, one call in
@@ -824,8 +824,7 @@ history of overrides and extensions.
   it does in the assignment itself (`count_submissions_need_grading()` compares the same two
   instants); telling them apart would need the mark's value stored in the ledger.
 - **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
-  one, on single-marker activities as decision D1 does on multi-marking ones: `allocmarkerid`
-  follows core's allocation only while the row is open. The writer reads the marker again when
+  one: `allocmarkerid` follows core's allocation only while the row is open. The writer reads the marker again when
   a withdrawn mark opens the row.
 - **Group changes move rows, not dates.** `group_member_added` /
   `group_member_removed` run `submission_ledger::reattribute_user()` for the

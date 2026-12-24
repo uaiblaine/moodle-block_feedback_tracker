@@ -26,13 +26,12 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\admin;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
-
 /**
  * Holds the settings page to the code: a setting nothing reads is a promise to
  * the administrator that nothing keeps.
+ *
+ * @coversNothing
  */
-#[CoversNothing]
 final class settings_are_read_test extends \advanced_testcase {
     /**
      * Every setting of the page is named by code outside settings.php.

@@ -26,12 +26,11 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\calendar;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-
 /**
  * What the calendar editor lists, in which order, and which requests delete.
+ *
+ * @covers \block_feedback_tracker\local\calendar\editor_lists
  */
-#[CoversClass(editor_lists::class)]
 final class editor_lists_test extends \advanced_testcase {
     /**
      * Fetch the plugin generator.

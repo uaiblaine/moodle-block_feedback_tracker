@@ -30,23 +30,22 @@ use block_feedback_tracker\local\payload\responsiveness_payload;
 use block_feedback_tracker\local\sla\group_access;
 use block_feedback_tracker\local\sla\submission_browser;
 use core_external\external_api;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A viewer whom the course's participants page does not show a hidden group
  * gets its number instead of its name from every service that names groups. The
  * course uses no groups, so the viewer is not restricted to any of them.
+ *
+ * @covers \block_feedback_tracker\local\sla\group_access
+ * @covers \block_feedback_tracker\local\payload\responsiveness_payload
+ * @covers \block_feedback_tracker\local\sla\submission_browser
+ * @covers \block_feedback_tracker\external\get_responsiveness
+ * @covers \block_feedback_tracker\external\get_report_scopes
+ * @covers \block_feedback_tracker\external\get_pending_submissions
+ * @covers \block_feedback_tracker\external\get_graded_submissions
+ * @covers \block_feedback_tracker\external\get_grader_priority_list
+ * @covers \block_feedback_tracker\external\get_insights
  */
-#[CoversClass(group_access::class)]
-#[CoversClass(responsiveness_payload::class)]
-#[CoversClass(submission_browser::class)]
-#[CoversClass(get_responsiveness::class)]
-#[CoversClass(get_report_scopes::class)]
-#[CoversClass(get_pending_submissions::class)]
-#[CoversClass(get_graded_submissions::class)]
-#[CoversClass(get_grader_priority_list::class)]
-#[CoversClass(get_insights::class)]
 final class hidden_group_names_test extends \advanced_testcase {
     /** @var string The hidden group's name. */
     private const HIDDEN = 'Alpha circle';
@@ -187,12 +186,12 @@ final class hidden_group_names_test extends \advanced_testcase {
      * its figures stay. The control is the same call by the same teacher once
      * they may see hidden groups.
      *
+     * @dataProvider services
      * @param string $service
      * @param array $args
      * @param bool $takescourse
      * @return void
      */
-    #[DataProvider('services')]
     public function test_a_hidden_group_is_not_named(string $service, array $args, bool $takescourse): void {
         $args += $takescourse ? ['courseid' => (int) $this->course->id] : [];
         // The fact this follows: core's participants page asks this function for the groups it may show.

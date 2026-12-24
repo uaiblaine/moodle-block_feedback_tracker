@@ -210,8 +210,9 @@ final class team_cycles {
     /**
      * Whether the activity has taken back the mark a row recorded.
      *
-     * A gradebook answer is not the activity's to take back, and a released
-     * mark that core clears in bulk has been read by the student.
+     * A gradebook answer is not the activity's to take back. A released mark
+     * is: only a teacher clears one here, and a cleared mark means "not
+     * answered yet", as it does for a student who never changed team.
      *
      * @param \stdClass $row The answered row.
      * @param array $state The mark now, from {@see grading_state::resolve()}.
@@ -219,8 +220,7 @@ final class team_cycles {
      */
     private static function is_withdrawn(\stdClass $row, array $state): bool {
         return !$state['hasmark']
-            && (string) ($row->closedsource ?? '') !== gradebook_response::SOURCE_GRADEBOOK
-            && !($state['usesworkflow'] && $state['isreleased'] && $row->timereleased !== null);
+            && (string) ($row->closedsource ?? '') !== gradebook_response::SOURCE_GRADEBOOK;
     }
 
     /**

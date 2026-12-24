@@ -30,7 +30,6 @@ namespace block_feedback_tracker\local\sla;
 use block_feedback_tracker\task\backfill_one_submission;
 use block_feedback_tracker\task\reattribute_users;
 use block_feedback_tracker\task\reconcile_ledger;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -41,11 +40,12 @@ require_once($CFG->dirroot . '/mod/assign/locallib.php');
  * A member who changes team answers for the new team's work, and for no work of the team they left.
  *
  * Every case has two teams of one activity: red has handed in, blue may not have.
+ *
+ * @covers \block_feedback_tracker\local\sla\submission_ledger
+ * @covers \block_feedback_tracker\local\sla\observer
+ * @covers \block_feedback_tracker\task\reattribute_users
+ * @covers \block_feedback_tracker\task\reconcile_ledger
  */
-#[CoversClass(submission_ledger::class)]
-#[CoversClass(observer::class)]
-#[CoversClass(reattribute_users::class)]
-#[CoversClass(reconcile_ledger::class)]
 final class team_change_test extends \advanced_testcase {
     /** @var \stdClass The tracked course. */
     private \stdClass $course;
@@ -535,33 +535,30 @@ final class team_change_test extends \advanced_testcase {
     }
 
     /**
-     * Core may clear a released mark in bulk ("Update agreed grades"); the student has read it, so nothing opens. The
-     * control is the same clearing once the release is taken back.
+     * A released mark that a teacher clears is taken back like any other, so the new team waits for its own. The control
+     * is the same write while the mark stands.
      *
      * @return void
      */
-    public function test_a_released_answer_cleared_by_core_opens_nothing(): void {
+    public function test_a_released_answer_cleared_leaves_the_new_team_waiting(): void {
         global $DB;
         $DB->set_field('assign', 'markingworkflow', 1, ['id' => $this->assign->id]);
         $userid = $this->student('red');
         $flags = (object) ['assignment' => $this->assign->id, 'userid' => $userid, 'workflowstate' => 'released'];
-        $flags->id = $DB->insert_record('assign_user_flags', $flags);
+        $DB->insert_record('assign_user_flags', $flags);
         $this->answer($userid, time() - 2 * DAYSECS);
         $this->hand_in('blue', time() - 2 * DAYSECS - 6 * HOURSECS);
         groups_remove_member($this->teams['red'], $userid);
         groups_add_member($this->teams['blue'], $userid);
+        submission_ledger::upsert_for_team_attempt((int) $this->assign->cmid, $this->teams['blue'], 0);
         $old = $this->measured($userid);
-        $this->assertCount(1, $old);
+        $this->assertCount(1, $old, 'Control: the released mark answers what blue had handed in by then.');
         $this->assertNotNull($old[0]->timeclosed, 'Precondition: the answer was released.');
 
         $DB->set_field('assign_grades', 'grade', null, ['assignment' => $this->assign->id, 'userid' => $userid]);
         submission_ledger::upsert_for_team_attempt((int) $this->assign->cmid, $this->teams['blue'], 0);
-        $this->assertEquals($old, $this->measured($userid));
-
-        $DB->set_field('assign_user_flags', 'workflowstate', 'inmarking', ['id' => $flags->id]);
-        submission_ledger::upsert_for_team_attempt((int) $this->assign->cmid, $this->teams['blue'], 0);
         $rows = $this->measured($userid);
-        $this->assertCount(2, $rows, 'Control: taken back, the new team waits.');
+        $this->assertCount(2, $rows);
         $this->assertEquals($old[0], $rows[0]);
         $this->assertNull($rows[1]->timegraded);
     }

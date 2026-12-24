@@ -29,7 +29,6 @@ namespace block_feedback_tracker\task;
 use block_feedback_tracker\local\sla\dirty_queue;
 use block_feedback_tracker\local\sla\expired_rollups;
 use block_feedback_tracker\local\sla\rollup_service;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * Drives the hourly task, the drain and the recomputes it dispatches over
@@ -38,9 +37,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
  * The clock is moved by computing a rollup as of an earlier `$now` and running
  * the tasks at the real one: the plugin reads time() throughout, so core's
  * clock mock would not reach it.
+ *
+ * @covers \block_feedback_tracker\task\recompute_pending
+ * @covers \block_feedback_tracker\local\sla\expired_rollups
  */
-#[CoversClass(recompute_pending::class)]
-#[CoversClass(expired_rollups::class)]
 final class recompute_pending_window_test extends \advanced_testcase {
     /** @var string[] Every rollup column computed over the statistics window or the trend's fortnight. */
     private const WINDOWED = [

@@ -29,10 +29,7 @@ namespace block_feedback_tracker\external;
 use block_feedback_tracker\fixtures\overtaken_lock_factory;
 use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\sla\dashboard_scope;
-use block_feedback_tracker\local\sla\submission_browser;
 use core_external\external_api;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -45,12 +42,13 @@ require_once(__DIR__ . '/../fixtures/overtaken_lock_factory.php');
  * viewer core shows "Participant N" gets that and nothing else about the
  * student, while a viewer who may see identities, and everybody once they are
  * revealed, gets the real name.
+ *
+ * @covers \block_feedback_tracker\local\grading\anonymity
+ * @covers \block_feedback_tracker\local\sla\submission_browser
+ * @covers \block_feedback_tracker\external\get_pending_submissions
+ * @covers \block_feedback_tracker\external\get_graded_submissions
+ * @covers \block_feedback_tracker\external\get_grader_priority_list
  */
-#[CoversClass(anonymity::class)]
-#[CoversClass(submission_browser::class)]
-#[CoversClass(get_pending_submissions::class)]
-#[CoversClass(get_graded_submissions::class)]
-#[CoversClass(get_grader_priority_list::class)]
 final class anonymous_marking_test extends \advanced_testcase {
     /** @var \stdClass The tracked course. */
     private \stdClass $course;
@@ -200,13 +198,13 @@ final class anonymous_marking_test extends \advanced_testcase {
      * controls are the manager's view of the same rows and the teacher's own
      * once the identities are revealed.
      *
+     * @dataProvider listings
      * @param string $service
      * @param array $args
      * @param bool $takescourse
      * @param array $overrides
      * @return void
      */
-    #[DataProvider('listings')]
     public function test_no_listing_names_an_anonymous_student(
         string $service,
         array $args,

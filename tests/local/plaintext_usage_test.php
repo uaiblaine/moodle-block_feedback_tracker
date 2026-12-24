@@ -16,8 +16,6 @@
 
 namespace block_feedback_tracker\local;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
-
 /**
  * No shipped file asks format_string() for unescaped output on its own.
  *
@@ -27,8 +25,8 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  * @package    block_feedback_tracker
  * @copyright  2026 Anderson Blaine
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @coversNothing
  */
-#[CoversNothing]
 final class plaintext_usage_test extends \basic_testcase {
     /**
      * Every `'escape' => false` in the plugin's PHP is the helper's own or inside a plaintext::from_formatted() call.

@@ -26,7 +26,6 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\grading;
 
-use PHPUnit\Framework\Attributes\CoversClass;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -41,9 +40,10 @@ require_once($CFG->dirroot . '/mod/assign/locallib.php');
  * command-line process without saying where it was going: the page is run for
  * what it accepts and refuses, and {@see grader_filters::open()}, its only
  * source of the address, for the address itself.
+ *
+ * @covers \block_feedback_tracker\local\grading\grader_filters
+ * @covers \block_feedback_tracker\local\grading\anonymity
  */
-#[CoversClass(grader_filters::class)]
-#[CoversClass(anonymity::class)]
 final class open_grader_test extends \advanced_testcase {
     /** @var string What a finished page throws here. */
     private const REDIRECTED = 'redirecterrordetected';
