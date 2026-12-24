@@ -224,8 +224,8 @@ final class prune_ledger_test extends \advanced_testcase {
             $this->assertSame(0, $DB->count_records('block_feedback_tracker_site'), 'Control: all of them go.');
         }
 
-        // Two more deletions of ledger rows, each with its slots', and two more of the site's days.
-        $this->assertSame(6, $writes[2] - $writes[10]);
+        // Two more deletions of ledger rows and two more of the site's days.
+        $this->assertSame(4, $writes[2] - $writes[10]);
     }
 
     /**
