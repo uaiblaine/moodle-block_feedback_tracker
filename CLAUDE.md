@@ -10,7 +10,7 @@ Moodle version**: this checkout, `MOODLE_502_STABLE`, is the Moodle 5.2 branch
 (`$plugin->requires = 2026042000`, `$plugin->supported = [502, 502]`); `main` is the
 Moodle 5.3 branch, the same commit as `MOODLE_503_STABLE`; `MOODLE_501_STABLE` is 5.1 and `MOODLE_405_STABLE` is 4.5 (`20241007XX`). New
 work lands on `main` and is backported here. Releases follow the fleet
-pattern: one per branch, tagged `v<moodle>-r<N>` (this branch: `v5.2-r1`), the
+pattern: one per branch, tagged `v<moodle>.0.<N>` (this branch: `v5.2.0.5`; `v5.2-r4` and older kept their names), the
 same name in `$plugin->release`, with the `git archive` zip of the tag
 attached. CI is the
 **moodle-an-hochschulen/moodle-workflows** reusable workflow, one call in
