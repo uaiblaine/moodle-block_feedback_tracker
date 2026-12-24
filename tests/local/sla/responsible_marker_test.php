@@ -428,7 +428,14 @@ final class responsible_marker_test extends \advanced_testcase {
 
         $env->assign->update_allocated_markers($userid, [(int) $second->id]);
         $this->assertEquals($answered, $this->row($env));
+        // Core announces no removal here: the reconciler is what finds it.
         $env->assign->update_allocated_markers($userid, []);
+        submission_ledger::stamp_allocation_for_user(
+            (int) $env->cm->id,
+            $userid,
+            time(),
+            submission_ledger::ALLOC_SOURCE_RECONCILED
+        );
         $this->assertEquals($answered, $this->row($env), 'Nor does taking the marker off.');
 
         $env->assign->update_allocated_markers($userid, [(int) $second->id]);

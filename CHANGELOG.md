@@ -94,7 +94,8 @@ Releases are named with four numbers from now on: this one follows `v5.2-r4`.
   hand-in like the other members, not from its last edit.
 - **Allocating another marker after the answer no longer changes the answered record.** It took the new marker's name and
   lost its turnaround time. It keeps both now; the new marker gets the work still open and what is handed in later. If the
-  mark is taken back, the work goes to the marker allocated by then. Turnaround times lost before this version stay lost.
+  mark is taken back, the work goes to the marker allocated by then, if there is one. Turnaround times lost before this
+  version stay lost.
 - Releasing grades measures the hours up to the release; they were those of the last hourly pass. A submission answered
   before anybody was allocated to it no longer reports a queue time.
 - The hourly recompute works through every stale waiting time in one run instead of one batch, so a large site's
