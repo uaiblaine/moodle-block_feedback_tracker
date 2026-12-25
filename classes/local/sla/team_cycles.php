@@ -49,9 +49,9 @@ namespace block_feedback_tracker\local\sla;
  *
  * A cycle once open follows core's rule for work that needs grading: a grade
  * row newer than the hand-in answers it. So a release of the old mark, or
- * saving it again in the grading form or in quick grading (to allocate a
- * marker, for instance), answers what the new team handed in after that mark,
- * as it does in the assignment itself.
+ * anything else that restamps it (a marker allocated in quick grading, for
+ * instance), answers what the new team handed in after that mark, as it does
+ * in the assignment itself.
  */
 final class team_cycles {
     /** Write the given row. */
@@ -227,9 +227,9 @@ final class team_cycles {
     /**
      * When a mark was given after an instant, as the grade history tells it.
      *
-     * {assign_grades}.timemodified cannot tell: core restamps it when a grade
-     * is released, and when the grading form or quick grading is saved for a
-     * workflow state or a marker, with the mark untouched. The gradebook's
+     * {assign_grades}.timemodified cannot tell: core also restamps it with the
+     * mark untouched, on a release, a workflow state changed in bulk or a
+     * marker allocated in quick grading, for instance. The gradebook's
      * history keeps the value and the grader of each save, so a mark is new
      * when either changed. Only what the activity pushed for a grader is read:
      * core also records a student's own hand-in, an override and a
