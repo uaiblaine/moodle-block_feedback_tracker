@@ -126,9 +126,10 @@ class submission_ledger {
      * @param int|null $releasedat Observed marking-workflow release instant,
      *                             supplied by the workflow_state_updated
      *                             observer; mod_assign persists none.
-     * @param int|null $stoodat When core has just reported that somebody saved this student's grade, or moved the work
-     *                          past its marking: the mark then answers the hand-in, at that instant, though its value is
-     *                          the earlier one. Null for any other write.
+     * @param int|null $savedat When core has just reported that somebody saved this student's grade: the mark then
+     *                          answers the hand-in, at that instant, though its value is the earlier one.
+     * @param int|null $movedonat When core has just reported that somebody moved the work past its marking: whatever mark
+     *                            it has then answers, one core calculated from earlier marks included.
      * @return int|null
      */
     public static function upsert_for_cm_user_attempt(
@@ -136,7 +137,8 @@ class submission_ledger {
         int $userid,
         int $attemptnumber,
         ?int $releasedat = null,
-        ?int $stoodat = null
+        ?int $savedat = null,
+        ?int $movedonat = null
     ): ?int {
         global $DB;
 
@@ -168,7 +170,7 @@ class submission_ledger {
             if ($group === null) {
                 return null;
             }
-            $ids = self::upsert_for_team_attempt($cmid, $group, $attemptnumber, $releasedat, $userid, $stoodat);
+            $ids = self::upsert_for_team_attempt($cmid, $group, $attemptnumber, $releasedat, $userid, $savedat, $movedonat);
             return $ids[$userid] ?? null;
         }
 
@@ -206,7 +208,8 @@ class submission_ledger {
             0,
             $grade ?: null,
             $releasedat,
-            $stoodat
+            $savedat,
+            $movedonat
         );
     }
 
@@ -226,8 +229,9 @@ class submission_ledger {
      *                     (everyone not in exactly one group of the grouping).
      * @param int $attemptnumber
      * @param int|null $releasedat Observed marking-workflow release instant.
-     * @param int $stoodfor The member `$stoodat` is about, 0 for none. Each member has a grade of their own.
-     * @param int|null $stoodat When somebody stood by that member's mark ({@see self::upsert_for_cm_user_attempt()}).
+     * @param int $stoodfor The member the next two are about, 0 for none. Each member has a grade of their own.
+     * @param int|null $savedat When that member's grade was saved ({@see self::upsert_for_cm_user_attempt()}).
+     * @param int|null $movedonat When that member's work was moved past its marking.
      * @return array Ledger row ids keyed by userid.
      */
     public static function upsert_for_team_attempt(
@@ -236,7 +240,8 @@ class submission_ledger {
         int $attemptnumber,
         ?int $releasedat = null,
         int $stoodfor = 0,
-        ?int $stoodat = null
+        ?int $savedat = null,
+        ?int $movedonat = null
     ): array {
         global $DB;
 
@@ -284,7 +289,8 @@ class submission_ledger {
                 $groupid,
                 $grade ?: null,
                 $releasedat,
-                $memberid === $stoodfor ? $stoodat : null
+                $memberid === $stoodfor ? $savedat : null,
+                $memberid === $stoodfor ? $movedonat : null
             );
             if ($subid !== null) {
                 $out[$memberid] = $subid;
@@ -312,7 +318,8 @@ class submission_ledger {
      * @param int $teamgroupid Group the row was fanned out from; 0 for individuals.
      * @param \stdClass|null $grade The member's {assign_grades} row, or null.
      * @param int|null $releasedat Observed marking-workflow release instant.
-     * @param int|null $stoodat When somebody has just stood by the mark, by saving it or moving the work past its marking.
+     * @param int|null $savedat When core has just reported the grade saved, or null.
+     * @param int|null $movedonat When core has just reported the work moved past its marking, or null.
      * @param bool $retrying True on the single re-entry after a concurrent
      *                       writer won the insert race; bounds the recursion.
      * @return int|null Ledger row id.
@@ -328,7 +335,8 @@ class submission_ledger {
         int $teamgroupid,
         ?\stdClass $grade,
         ?int $releasedat,
-        ?int $stoodat = null,
+        ?int $savedat = null,
+        ?int $movedonat = null,
         bool $retrying = false
     ): ?int {
         global $DB;
@@ -446,8 +454,8 @@ class submission_ledger {
 
         /* An agreed grade core calculated from the marks of an earlier hand-in is
          * no mark for this one, whatever its value and its date. */
-        $waits = $existing === null || $existing->timemarked === null;
-        $calculated = $waits && self::is_agreed_from_old_marks($grade, $timesubmitted);
+        $calculated = ($existing === null || $existing->timemarked === null)
+            && self::is_agreed_from_old_marks($grade, $timesubmitted);
         if ($calculated) {
             $grade = clone $grade;
             $grade->timemodified = $timesubmitted;
@@ -463,27 +471,23 @@ class submission_ledger {
         ) {
             self::$leftopen[(int) $existing->id] = $workflowstate;
         }
-        /* Somebody stands by that mark: it answers now. The date of the grade row
-         * does not say when, because core reports the state before it saves the
-         * grade, and the row may still carry the date of an allocation. */
+        $state = grading_state::resolve($assign, $grade, $flags, $timesubmitted, $isgradable, $earlier);
+
+        /* No new mark, but somebody stands by the one there is: it answers now.
+         * The date of the grade row does not say when, because core reports the
+         * state before it saves the grade, and the row may still carry the date
+         * of an allocation. Saving is not enough for a grade core calculated: it
+         * saves such a grade by itself. */
+        $stoodat = $movedonat ?? ($calculated ? null : $savedat);
         $stands = $stoodat !== null
-            && $grade !== null
-            && $earlier !== null
-            && !$calculated
-            && ($existing === null || (self::$leftopen[(int) $existing->id] ?? null) !== $workflowstate)
-            && grading_state::is_restamped($assign, $grade, $earlier);
+            && $state['hasmark']
+            && !$state['markbelongs']
+            && ($existing === null || (self::$leftopen[(int) $existing->id] ?? null) !== $workflowstate);
         if ($stands) {
             $grade = clone $grade;
             $grade->timemodified = max((int) $grade->timemodified, $stoodat);
+            $state = grading_state::resolve($assign, $grade, $flags, $timesubmitted, $isgradable);
         }
-        $state = grading_state::resolve(
-            $assign,
-            $grade,
-            $flags,
-            $timesubmitted,
-            $isgradable,
-            $stands ? null : $earlier
-        );
         $mark = self::mark_to_keep($assign, $grade, $state, $isgradable, $earlier);
 
         /* A response the student already received stays recorded when the grade
@@ -841,7 +845,8 @@ class submission_ledger {
                     $teamgroupid,
                     $grade,
                     $releasedat,
-                    $stoodat,
+                    $savedat,
+                    $movedonat,
                     true
                 );
             }

@@ -207,6 +207,79 @@ final class restamped_grade_test extends \advanced_testcase {
     }
 
     /**
+     * How a state past the marking is set, and which one.
+     *
+     * @return array
+     */
+    public static function ways_past_the_marking(): array {
+        return [
+            'released in a batch' => ['batch', 'released'],
+            'released in quick grading' => ['quick', 'released'],
+            'put in review in a batch' => ['batch', 'inreview'],
+        ];
+    }
+
+    /**
+     * Releasing an agreed grade core had calculated answers the work, though nobody signed that grade and no marker
+     * marked the new hand-in.
+     *
+     * @param string $act
+     * @param string $state
+     * @return void
+     */
+    #[DataProvider('ways_past_the_marking')]
+    public function test_a_calculated_grade_that_moves_on_answers(string $act, string $state): void {
+        $this->handed_in_again(['markercount' => 2, 'multimarkmethod' => 'maximum'], 'readyforreview');
+        $this->dated_again_an_hour_after_the_hand_in();
+        $since = time();
+
+        $this->act($act, $state);
+
+        $this->assert_only_the_date_moved();
+        $this->assertGreaterThanOrEqual($since, (int) $this->row()->timegraded);
+        $this->assertSame(0, $this->repairs());
+        $this->write();
+        $this->assertGreaterThanOrEqual($since, (int) $this->row()->timegraded, 'It stays answered.');
+    }
+
+    /**
+     * An activity without a numeric grade can be released with nobody having saved the grading form.
+     *
+     * @return void
+     */
+    public function test_grade_type_none_is_answered_by_its_release(): void {
+        $this->build(['grade' => 0]);
+        $this->write();
+        $since = time();
+
+        $this->act('batch', 'released');
+
+        $this->assertGreaterThanOrEqual($since, (int) $this->row()->timegraded);
+        $this->assertSame(0, $this->repairs());
+        $this->write();
+        $this->assertGreaterThanOrEqual($since, (int) $this->row()->timegraded, 'It stays answered.');
+    }
+
+    /**
+     * Under a method that calculates, a marker's mark still in marking takes the agreed grade away, so the work waits. It
+     * is answered once every marker is done, though the grade that comes out is the old one.
+     *
+     * @return void
+     */
+    public function test_a_calculated_grade_waits_for_the_marker_still_marking(): void {
+        global $DB;
+        $this->handed_in_again(['markercount' => 2, 'multimarkmethod' => 'maximum'], 'readyforreview');
+
+        $this->own_mark($this->teachers[0], 65.0, 'inmarking');
+        $this->assertEquals(-1, $DB->get_field('assign_grades', 'grade', ['userid' => $this->student->id]), 'Precondition.');
+        $this->assertNull($this->row()->timegraded);
+
+        $this->own_mark($this->teachers[0], 65.0);
+        $this->assertEquals(70, $DB->get_field('assign_grades', 'grade', ['userid' => $this->student->id]), 'Precondition.');
+        $this->assertNotNull($this->row()->timegraded);
+    }
+
+    /**
      * After the state went back, marking the work with the same mark answers it.
      *
      * @return void
@@ -794,8 +867,7 @@ final class restamped_grade_test extends \advanced_testcase {
                 $this->own_mark($this->teachers[0], 65.0);
                 break;
             case 'batch':
-                $this->setAdminUser();
-                $this->activity()->testable_process_set_batch_marking_workflow_state($studentid, $state);
+                $this->set_state_in_a_batch($state);
                 break;
             case 'quick':
                 $this->quick_grade($state);
@@ -808,6 +880,34 @@ final class restamped_grade_test extends \advanced_testcase {
                 break;
         }
         $this->setAdminUser();
+    }
+
+    /**
+     * Set the state of the student's grade with the batch action, as the administrator.
+     *
+     * With several markers its form also asks whose state it is, the grade's or the marker's own, which core's own test
+     * double leaves out: the action then does nothing.
+     *
+     * @param string $state
+     * @return void
+     */
+    private function set_state_in_a_batch(string $state): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/assign/batchsetmarkingworkflowstateform.php');
+        $this->setAdminUser();
+        $assign = $this->activity();
+        \mod_assign_batch_set_marking_workflow_state_form::mock_submit([
+            'id' => $this->cm->id,
+            'selectedusers' => $this->student->id,
+            'markingworkflowstate' => $state,
+            'action' => 'setbatchmarkingworkflowstate',
+        ] + ($assign->is_using_multiple_marking() ? ['workflowcontext' => 'grade'] : []));
+        (new \ReflectionMethod($assign, 'process_set_batch_marking_workflow_state'))->invoke($assign);
+        $this->assertSame(
+            $state,
+            $DB->get_field('assign_user_flags', 'workflowstate', ['userid' => $this->student->id]),
+            'Precondition: the state was set.'
+        );
     }
 
     /**
@@ -885,13 +985,14 @@ final class restamped_grade_test extends \advanced_testcase {
      *
      * @param \stdClass $marker
      * @param float $mark
+     * @param string $state The marker's own workflow state; "Marking completed" by default.
      * @return void
      */
-    private function own_mark(\stdClass $marker, float $mark): void {
+    private function own_mark(\stdClass $marker, float $mark, string $state = 'readyforreview'): void {
         $assign = $this->activity();
         $grade = $assign->get_user_grade((int) $this->student->id, true);
         $grade->grader = (int) $marker->id;
-        $assign->update_mark($grade, $mark, 'readyforreview');
+        $assign->update_mark($grade, $mark, $state);
     }
 
     /**

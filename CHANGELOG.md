@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workflow state changes. The plugin took that date for an answer, within two hours, and the work left every list. It now
   waits for a new mark, for a teacher to save the same mark again, or for the mark to be released again. Moving the state
   back, or to *In marking*, with the mark untouched is not an answer. Nor is an agreed grade that Moodle calculates again
-  from the markers' earlier marks, for example after a change of method. This also covers a student's new team.
+  from the markers' earlier marks, for example after a change of method; releasing that grade is. This also covers a
+  student's new team.
 - Work whose earlier mark is older than the plugin's first record of it keeps its *Graded - resubmitted* label and its
   line of progress when Moodle gives that mark a new date.
 - A grade typed into the gradebook for such work counts at once instead of at the next reconciliation.

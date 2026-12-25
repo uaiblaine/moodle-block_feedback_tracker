@@ -209,6 +209,7 @@ class observer {
             $userid,
             $attempt,
             $released ? $when : null,
+            null,
             // Under anonymous marking this event is all core reports of a mark that stands.
             grading_state::is_past_marking($newstate) ? $when : null
         );

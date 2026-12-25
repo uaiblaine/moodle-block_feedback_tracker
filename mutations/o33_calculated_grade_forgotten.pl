@@ -1,1 +1,1 @@
-s/\n\s+&& !\$calculated//;
+s/\(\$calculated \? null : \$savedat\)/\$savedat/;
