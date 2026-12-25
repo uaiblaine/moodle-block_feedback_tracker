@@ -211,8 +211,8 @@ final class team_cycles {
      * Whether the activity has taken back the mark a row recorded.
      *
      * A gradebook answer is not the activity's to take back. A released mark
-     * is: only a teacher clears one here, and a cleared mark means "not
-     * answered yet", as it does for a student who never changed team.
+     * is: core clears none in bulk on this version, and a cleared mark means
+     * "not answered yet", as it does for a student who never changed team.
      *
      * @param \stdClass $row The answered row.
      * @param array $state The mark now, from {@see grading_state::resolve()}.

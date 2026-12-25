@@ -820,8 +820,8 @@ history of overrides and extensions.
 - **`assign_grades.timemodified` does not say when a mark was given.** Core restamps it on a
   release, a workflow change and a marker allocated in quick grading (not by the batch operation). For work handed in *before* the old
   team's answer the grade history decides whether a grader gave a new mark, by value and
-  grader; with no history, the recorded answer stands and nothing opens. Quick grading writes
-  the saving teacher as the grader whatever was changed there, so an old mark whose release is
+  grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
+  grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
   taken back, saved again that way and released again reads as a new one. When the new team
   handed in *after* the old answer, a release or a marker allocation counts as its answer, as
   it does in the assignment itself (`count_submissions_need_grading()` compares the same two
