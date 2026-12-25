@@ -44,10 +44,20 @@ final class allocation_scope {
      *   everybody's, as before;
      * - the student has no allocated marker: the coordinator's queue, which
      *   every teacher sees so that nothing waits for an allocation unseen;
-     * - the student's allocated marker is the viewer and no grade exists yet
-     *   for the row's attempt (a grade row with grade >= 0, the test of
-     *   {@see \assign::is_graded()}): once graded, what remains is the release
+     * - the student's allocated marker is the viewer and the attempt's grade
+     *   does not answer this hand-in: once graded, what remains is the release
      *   under marking workflow, which belongs to no marker.
+     *
+     * A grade (grade >= 0, the test of {@see \assign::is_graded()}) stays with
+     * the attempt when the work is handed in again, so its value alone says
+     * nothing about the row's hand-in. It answers it when the ledger stored
+     * `timemarked`, which the writer does only for a mark later than the
+     * hand-in. The grade's own date is not enough: core moves it, with the mark
+     * untouched, when the workflow state changes or a marker is saved in quick
+     * grading, and the earlier mark would pass for a new one. On the attempt's
+     * first cycle no earlier mark was recorded, and there the date is read too,
+     * because core reports no grading made under anonymous marking and the
+     * ledger learns of it hours later.
      *
      * Everything is a correlated sub-query, so the condition adds no join to
      * the caller's query and its LIMIT applies to rows that already satisfy
@@ -59,40 +69,38 @@ final class allocation_scope {
      * until the row leaves the pending ledger by the grading state's own rule.
      *
      * @param int $viewerid The teacher the list is for.
-     * @param string $itemcolumn Column holding the assign id, e.g. "sub.iteminstance".
-     * @param string $usercolumn Column holding the student id, e.g. "sub.userid".
-     * @param string $attemptcolumn Column holding the attempt number, e.g. "sub.attemptnumber".
+     * @param string $row Alias of {block_feedback_tracker_sub} in the caller's query.
      * @param string $prefix Prefix of the inner aliases and placeholders.
      * @return array [SQL condition in parentheses, named parameters].
      */
     public static function pending_for_viewer_sql(
         int $viewerid,
-        string $itemcolumn,
-        string $usercolumn,
-        string $attemptcolumn,
+        string $row,
         string $prefix = 'mpv'
     ): array {
         $sql = "(NOT EXISTS (SELECT 1
                                FROM {assign} {$prefix}a
-                              WHERE {$prefix}a.id = $itemcolumn
+                              WHERE {$prefix}a.id = $row.iteminstance
                                 AND {$prefix}a.markingworkflow = 1
                                 AND {$prefix}a.markingallocation = 1)
                  OR NOT EXISTS (SELECT 1
                                   FROM {assign_user_flags} {$prefix}n
-                                 WHERE {$prefix}n.assignment = $itemcolumn
-                                   AND {$prefix}n.userid = $usercolumn
+                                 WHERE {$prefix}n.assignment = $row.iteminstance
+                                   AND {$prefix}n.userid = $row.userid
                                    AND {$prefix}n.allocatedmarker > 0)
                  OR (EXISTS (SELECT 1
                                FROM {assign_user_flags} {$prefix}f
-                              WHERE {$prefix}f.assignment = $itemcolumn
-                                AND {$prefix}f.userid = $usercolumn
+                              WHERE {$prefix}f.assignment = $row.iteminstance
+                                AND {$prefix}f.userid = $row.userid
                                 AND {$prefix}f.allocatedmarker = :{$prefix}viewer)
                      AND NOT EXISTS (SELECT 1
                                        FROM {assign_grades} {$prefix}g
-                                      WHERE {$prefix}g.assignment = $itemcolumn
-                                        AND {$prefix}g.userid = $usercolumn
-                                        AND {$prefix}g.attemptnumber = $attemptcolumn
-                                        AND {$prefix}g.grade >= 0)))";
+                                      WHERE {$prefix}g.assignment = $row.iteminstance
+                                        AND {$prefix}g.userid = $row.userid
+                                        AND {$prefix}g.attemptnumber = $row.attemptnumber
+                                        AND {$prefix}g.grade >= 0
+                                        AND ($row.timemarked IS NOT NULL
+                                             OR ($row.cycle = 0 AND {$prefix}g.timemodified > $row.timesubmitted)))))";
         return [$sql, [$prefix . 'viewer' => $viewerid]];
     }
 }

@@ -139,12 +139,7 @@ class get_grader_priority_list extends external_api {
             $sqlparams += $refusedparams;
         }
         // Marker allocation: decided here, before the LIMIT, so hidden rows never use it up.
-        [$allocsql, $allocparams] = \block_feedback_tracker\local\sla\allocation_scope::pending_for_viewer_sql(
-            $userid,
-            'sub.iteminstance',
-            'sub.userid',
-            'sub.attemptnumber'
-        );
+        [$allocsql, $allocparams] = \block_feedback_tracker\local\sla\allocation_scope::pending_for_viewer_sql($userid, 'sub');
         $where .= ' AND ' . $allocsql;
         $sqlparams += $allocparams;
         $usedays = \block_feedback_tracker\local\sla\bucket::use_day_thresholds();
