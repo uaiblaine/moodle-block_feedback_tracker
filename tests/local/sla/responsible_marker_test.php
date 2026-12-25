@@ -62,10 +62,11 @@ final class responsible_marker_test extends \advanced_testcase {
         $this->assertSame((int) $second->id, (int) $this->row($env)->allocmarkerid);
         $this->allocate($env, $first);
         $this->assertSame((int) $first->id, (int) $this->row($env)->allocmarkerid, 'Control: open work follows.');
-        $DB->set_field('block_feedback_tracker_sub', 'timeallocmarker', time() - DAYSECS, ['userid' => $userid]);
+        // A whole week holds five whole working days, whatever day and hour the suite runs.
+        $DB->set_field('block_feedback_tracker_sub', 'timeallocmarker', time() - WEEKSECS, ['userid' => $userid]);
         $this->save_grade($env, $first, 75.0);
         $answered = $this->row($env);
-        $this->assertEqualsWithDelta(24.0, (float) $answered->allochours, 0.1, 'Precondition: a measured turnaround.');
+        $this->assertEqualsWithDelta(120.0, (float) $answered->allochours, 0.1, 'Precondition: a measured turnaround.');
 
         $this->allocate($env, $second);
         $this->assertEquals($answered, $this->row($env));
