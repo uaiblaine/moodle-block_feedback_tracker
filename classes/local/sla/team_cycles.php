@@ -48,10 +48,10 @@ namespace block_feedback_tracker\local\sla;
  * - Everything else is history and is left alone.
  *
  * A cycle once open follows core's rule for work that needs grading: a grade
- * row newer than the hand-in answers it. So a release of the old mark, or a
- * marker allocated under it in the grading form or in quick grading, answers
- * what the new team handed in after that mark, as it does in the assignment
- * itself.
+ * row newer than the hand-in answers it. So a release of the old mark, or
+ * saving it again in the grading form or in quick grading (to allocate a
+ * marker, for instance), answers what the new team handed in after that mark,
+ * as it does in the assignment itself.
  */
 final class team_cycles {
     /** Write the given row. */
@@ -228,14 +228,13 @@ final class team_cycles {
      * When a mark was given after an instant, as the grade history tells it.
      *
      * {assign_grades}.timemodified cannot tell: core restamps it when a grade
-     * is released, a workflow state changed or a marker allocated in the
-     * grading form or in quick grading, with the mark untouched. The
-     * gradebook's history keeps the value and the grader of each save, so a
-     * mark is new when either changed. Only what the activity pushed for a
-     * grader is read: core also records a student's own hand-in, an override
-     * and a recalculation there. A value is the same when either the number or
-     * its share of the scale is, since a new maximum may keep one
-     * or the other.
+     * is released, and when the grading form or quick grading is saved for a
+     * workflow state or a marker, with the mark untouched. The gradebook's
+     * history keeps the value and the grader of each save, so a mark is new
+     * when either changed. Only what the activity pushed for a grader is read:
+     * core also records a student's own hand-in, an override and a
+     * recalculation there. A value is the same when either the number or its
+     * share of the scale is, since a new maximum may keep one or the other.
      *
      * Null also when the history cannot say: it is switched off or pruned, only
      * one mark ever reached the gradebook, or the same teacher gave the same
