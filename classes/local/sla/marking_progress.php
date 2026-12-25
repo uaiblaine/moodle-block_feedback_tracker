@@ -45,6 +45,11 @@ namespace block_feedback_tracker\local\sla;
  * - an agreed grade exists when the attempt's grade is set and not negative,
  *   {@see \assign::is_graded()}.
  *
+ * It departs from core in one thing. Core keeps the marks and the agreed grade
+ * per attempt, so work handed in again within the attempt still carries those
+ * of the earlier hand-in; a ledger row is one hand-in, and only what was marked
+ * for it counts ({@see self::is_agreed()}, {@see self::mark_state()}).
+ *
  * Read time only and set-based: one query per table for the whole page, never
  * one `\assign` per row, so a page of 200 rows costs at most four queries. Nothing
  * is stored, so nothing needs recomputing when a marker finishes.
@@ -97,7 +102,9 @@ final class marking_progress {
      * - `method`: the activity's multimarkmethod;
      * - `wait`: one of the WAIT_* constants.
      *
-     * @param array $rows Ledger rows; each needs id, iteminstance (the assign id), userid and attemptnumber.
+     * @param array $rows Ledger rows; each needs id, iteminstance (the assign id), userid, attemptnumber,
+     *                    cycle, timesubmitted and timemarked. A timesubmitted of 0 reads the marks as core
+     *                    does, whatever hand-in they were for.
      * @return array Ledger row id => progress entry, for multi-marking rows only.
      */
     public static function for_rows(array $rows): array {
@@ -152,6 +159,7 @@ final class marking_progress {
             $userkey = (int) $r->iteminstance . ':' . (int) $r->userid;
             $grade = $grades[$userkey . ':' . (int) $r->attemptnumber] ?? null;
             $out[(int) $r->id] = self::progress(
+                $r,
                 $assign,
                 $allocations[$userkey] ?? [],
                 $grade,
@@ -173,14 +181,12 @@ final class marking_progress {
      *   queue, and every teacher sees it. This also lists, for every teacher, a
      *   multi-marking row with no allocation at all, which the earlier
      *   slot-only rule hid from everyone; that is intended;
-     * - the viewer holds an active slot for the student, the viewer's own mark
-     *   on the row's attempt is not complete (the negation of
-     *   {@see \assign::mark_is_marked()}: workflow state readyforreview and a
-     *   mark that is set and not negative), and no agreed grade exists for that
-     *   attempt (an {assign_grades} row with grade >= 0). Once the agreed grade
+     * - the viewer holds an active slot for the student, has not completed a
+     *   mark for the row's hand-in ({@see self::mark_state()}), and the hand-in
+     *   has no agreed grade ({@see self::is_agreed()}). Once the agreed grade
      *   exists the remaining wait, release, belongs to no marker. A
      *   single-marker activity stores its grade there directly, so a graded row
-     *   leaves its marker's list too.
+     *   leaves its marker's list too, until the work is handed in again.
      *
      * Core's third condition for "still waiting", completed marks fewer than
      * expected ({@see \assign::all_markers_marked()}), needs no clause of its
@@ -196,52 +202,51 @@ final class marking_progress {
      * whose state is not MARK_COMPLETE.
      *
      * @param int $viewerid The marker the list is for.
-     * @param string $itemcolumn Column holding the assign id, e.g. "sub.iteminstance".
-     * @param string $usercolumn Column holding the student id, e.g. "sub.userid".
-     * @param string $attemptcolumn Column holding the attempt number, e.g. "sub.attemptnumber".
+     * @param string $row Alias of {block_feedback_tracker_sub} in the caller's query.
      * @param string $prefix Prefix of the inner aliases and placeholders; each placeholder is used once.
      * @return array [SQL condition in parentheses, named parameters].
      */
     public static function pending_for_viewer_sql(
         int $viewerid,
-        string $itemcolumn,
-        string $usercolumn,
-        string $attemptcolumn,
+        string $row,
         string $prefix = 'mpv'
     ): array {
         $sql = "(NOT EXISTS (SELECT 1
                                FROM {assign} {$prefix}a
-                              WHERE {$prefix}a.id = $itemcolumn
+                              WHERE {$prefix}a.id = $row.iteminstance
                                 AND {$prefix}a.markingworkflow = 1
                                 AND {$prefix}a.markingallocation = 1)
                  OR NOT EXISTS (SELECT 1
                                   FROM {assign_allocated_marker} {$prefix}n
-                                 WHERE {$prefix}n.assignment = $itemcolumn
-                                   AND {$prefix}n.student = $usercolumn
+                                 WHERE {$prefix}n.assignment = $row.iteminstance
+                                   AND {$prefix}n.student = $row.userid
                                    AND {$prefix}n.marker > 0
                                    AND ({$prefix}n.optional = 0 OR {$prefix}n.enabled = 1))
                  OR (EXISTS (SELECT 1
                                FROM {assign_allocated_marker} {$prefix}s
-                              WHERE {$prefix}s.assignment = $itemcolumn
-                                AND {$prefix}s.student = $usercolumn
+                              WHERE {$prefix}s.assignment = $row.iteminstance
+                                AND {$prefix}s.student = $row.userid
                                 AND {$prefix}s.marker = :{$prefix}slot
                                 AND ({$prefix}s.optional = 0 OR {$prefix}s.enabled = 1))
                      AND NOT EXISTS (SELECT 1
                                        FROM {assign_grades} {$prefix}g
                                        JOIN {assign_mark} {$prefix}m ON {$prefix}m.gradeid = {$prefix}g.id
-                                      WHERE {$prefix}g.assignment = $itemcolumn
-                                        AND {$prefix}g.userid = $usercolumn
-                                        AND {$prefix}g.attemptnumber = $attemptcolumn
+                                      WHERE {$prefix}g.assignment = $row.iteminstance
+                                        AND {$prefix}g.userid = $row.userid
+                                        AND {$prefix}g.attemptnumber = $row.attemptnumber
                                         AND {$prefix}m.marker = :{$prefix}mark
                                         AND {$prefix}m.workflowstate = 'readyforreview'
                                         AND {$prefix}m.mark IS NOT NULL
-                                        AND {$prefix}m.mark >= 0)
+                                        AND {$prefix}m.mark >= 0
+                                        AND {$prefix}m.timemodified >= $row.timesubmitted)
                      AND NOT EXISTS (SELECT 1
                                        FROM {assign_grades} {$prefix}y
-                                      WHERE {$prefix}y.assignment = $itemcolumn
-                                        AND {$prefix}y.userid = $usercolumn
-                                        AND {$prefix}y.attemptnumber = $attemptcolumn
-                                        AND {$prefix}y.grade >= 0)))";
+                                      WHERE {$prefix}y.assignment = $row.iteminstance
+                                        AND {$prefix}y.userid = $row.userid
+                                        AND {$prefix}y.attemptnumber = $row.attemptnumber
+                                        AND {$prefix}y.grade >= 0
+                                        AND ($row.timemarked IS NOT NULL
+                                             OR ($row.cycle = 0 AND {$prefix}y.timemodified > $row.timesubmitted)))))";
         return [$sql, [$prefix . 'slot' => $viewerid, $prefix . 'mark' => $viewerid]];
     }
 
@@ -301,7 +306,7 @@ final class marking_progress {
      * @param array $assignids Assign ids.
      * @param array $userids Student ids.
      * @param array $attempts Attempt numbers.
-     * @return array "assignid:studentid:attemptnumber" => {assign_grades} row (id, grade).
+     * @return array "assignid:studentid:attemptnumber" => {assign_grades} row (id, grade, timemodified).
      */
     private static function grades(array $assignids, array $userids, array $attempts): array {
         global $DB;
@@ -314,7 +319,7 @@ final class marking_progress {
             "assignment $asql AND userid $usql AND attemptnumber $tsql",
             $aparams + $uparams + $tparams,
             'id ASC',
-            'id, assignment, userid, attemptnumber, grade'
+            'id, assignment, userid, attemptnumber, grade, timemodified'
         );
         $out = [];
         foreach ($records as $rec) {
@@ -346,7 +351,7 @@ final class marking_progress {
             "gradeid $gsql",
             $gparams,
             'id ASC',
-            'id, gradeid, marker, mark, workflowstate'
+            'id, gradeid, marker, mark, workflowstate, timemodified'
         );
         $out = [];
         foreach ($records as $rec) {
@@ -358,13 +363,20 @@ final class marking_progress {
     /**
      * The progress entry of one student on one multi-marking activity.
      *
+     * @param \stdClass $row The ledger row.
      * @param \stdClass $assign Activity row with the marking columns.
      * @param array $allocations The student's allocation rows, in core's order.
      * @param \stdClass|null $grade The attempt's grade row, null when none exists yet.
      * @param array $marks The grade's marks keyed by marker id.
      * @return array The entry described in for_rows().
      */
-    private static function progress(\stdClass $assign, array $allocations, ?\stdClass $grade, array $marks): array {
+    private static function progress(
+        \stdClass $row,
+        \stdClass $assign,
+        array $allocations,
+        ?\stdClass $grade,
+        array $marks
+    ): array {
         $required = (int) $assign->markercount;
 
         /* Active slots and their positions, as get_marker_allocations($id, false):
@@ -381,7 +393,7 @@ final class marking_progress {
             if ($optional && $pos <= $required) {
                 $pos = $required + 1;
             }
-            $state = self::mark_state($marks[(int) $a->marker] ?? null);
+            $state = self::mark_state($marks[(int) $a->marker] ?? null, (int) $row->timesubmitted);
             if ($state === self::MARK_COMPLETE) {
                 $completed++;
             }
@@ -396,8 +408,7 @@ final class marking_progress {
         }
 
         $expected = self::expected($assign, $allocations);
-        $agreed = $grade !== null && $grade->grade !== null && (float) $grade->grade >= 0;
-        if ($agreed) {
+        if (self::is_agreed($row, $grade)) {
             $wait = self::WAIT_NONE;
         } else if ($completed >= $expected) {
             $wait = self::WAIT_AGREED;
@@ -414,6 +425,30 @@ final class marking_progress {
             'method' => (string) $assign->multimarkmethod,
             'wait' => $wait,
         ];
+    }
+
+    /**
+     * Whether the attempt's grade answers the hand-in a ledger row stands for.
+     *
+     * The ledger has said so when it stored `timemarked`, which the writer does
+     * only for a mark later than the row's hand-in. The grade's own date is not
+     * enough: core moves it, with the mark untouched, when a marker is
+     * allocated, when another marker saves a mark and when the workflow state
+     * changes, so on work handed in again the earlier mark would pass for a new
+     * one. On the attempt's first cycle no earlier mark was recorded, and there
+     * the date is read too, because core reports no grading made under
+     * anonymous marking and the ledger learns of it hours later.
+     *
+     * @param \stdClass $row The ledger row.
+     * @param \stdClass|null $grade The attempt's grade row, null when none exists yet.
+     * @return bool
+     */
+    private static function is_agreed(\stdClass $row, ?\stdClass $grade): bool {
+        if ($grade === null || $grade->grade === null || (float) $grade->grade < 0) {
+            return false;
+        }
+        return $row->timemarked !== null
+            || ((int) $row->cycle === 0 && (int) $grade->timemodified > (int) $row->timesubmitted);
     }
 
     /**
@@ -450,11 +485,16 @@ final class marking_progress {
      * negative. Started as {@see \assign::has_started_marking()}: a mark, or a
      * workflow state other than empty or notmarked.
      *
+     * A mark last saved before the hand-in was for an earlier one, so the
+     * marker has not started on this. Only the marker's own save moves that
+     * date. The reconciler's slot sweep completes a slot by the same comparison.
+     *
      * @param \stdClass|null $mark The {assign_mark} row, null when the marker has none.
+     * @param int $handin When the work was handed in.
      * @return string One of the MARK_* constants.
      */
-    private static function mark_state(?\stdClass $mark): string {
-        if ($mark === null) {
+    private static function mark_state(?\stdClass $mark, int $handin): string {
+        if ($mark === null || (int) $mark->timemodified < $handin) {
             return self::MARK_NONE;
         }
         $hasmark = $mark->mark !== null && (float) $mark->mark >= 0;
