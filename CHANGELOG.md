@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (version `2026100529`)
+- **Work handed in again returns to its marker's "Grade now" list.** On an activity with marker allocation, a student who
+  handed in again within the same attempt, after the grade, was on nobody's list: the allocated marker's because the attempt
+  already had a grade, the other teachers' because the student has a marker. An old grade no longer takes new work off the
+  list. With several markers, the work returns to each of them. Under the manual method each keeps it until their own mark is
+  complete again; under maximum or average the assignment makes a new final grade at the first new mark, which answers it.
+- A marker allocated to work handed in again finds it on their list, although the assignment gives the old grade a new date
+  as it saves the allocation.
+- The course report and the drill-down show the progress of work handed in again ("0 of 2 markers") instead of no line.
+- Under the manual method, the teacher who confirms the grade of work handed in again is no longer timed from the marks of the
+  earlier hand-in. When no marker marked it again, their turnaround is left empty.
+
+No database changes.
+
 ### Fixed (version `2026100528`)
 - **Grading a student's new team no longer rewrites the answer their old team got.** On an activity with team submissions,
   a student who changed team after an answer had that record measured again from the new team's hand-in as soon as the
