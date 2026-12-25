@@ -391,7 +391,13 @@ final class get_grader_priority_list_pending_for_me_test extends \advanced_testc
         $DB->set_field('assign_grades', 'timemodified', $handin, $where);
         $this->assertTrue($this->listed($env, $a), 'A mark of the same second leaves it waiting.');
         $DB->set_field('assign_grades', 'timemodified', $handin + 1, $where);
+        $this->assertTrue($this->listed($env, $a), 'Nor does the same mark with a later date: it is the one the hand-in found.');
+
+        // Where no earlier mark is known the date is all there is, compared as core does.
+        $DB->set_field('block_feedback_tracker_sub', 'markvalue', null, ['cmid' => $env->cm->id]);
         $this->assertFalse($this->listed($env, $a), 'Control: a later mark answers it.');
+        $DB->set_field('assign_grades', 'timemodified', $handin, $where);
+        $this->assertTrue($this->listed($env, $a), 'A mark of the same second leaves it waiting.');
     }
 
     /**

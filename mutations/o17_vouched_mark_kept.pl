@@ -1,0 +1,1 @@
+s/\$waits = !\$stands && /\$waits = /;

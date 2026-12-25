@@ -194,7 +194,7 @@ class get_grader_priority_list extends external_api {
         $namefields = \core_user\fields::for_name()->get_sql('u')->selects;
         $sql = "SELECT sub.id, sub.cmid, sub.userid, sub.courseid, sub.groupid,
                        sub.iteminstance, sub.attemptnumber, sub.cycle, sub.submissionstatus,
-                       sub.timesubmitted, sub.waitinghours, sub.effectivehours,
+                       sub.timesubmitted, sub.timemarked, sub.markvalue, sub.waitinghours, sub.effectivehours,
                        sub.effectivedays, sub.slabucket,
                        c.fullname AS coursename,
                        cm.groupmode AS cmgroupmode, c.groupmode AS coursegroupmode,

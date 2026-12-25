@@ -517,3 +517,28 @@ Recorded here. 5.2 already has `markercount`,
 | B8 | Partial-marking and "all marks in, no agreed grade" tests | yes | n/a | Owed since August |
 
 F3 / D2 (bulk clear), F8 (adhoc dedup returning the pending task) and the optional-slot paths are 5.3-only. They have no backport.
+
+### D5 - An old mark with a new date is not an answer (2026-12-25)
+
+`update_marker_allocations()` and `update_mark()` set `assign_grades.timemodified` with a bare `set_field()`, and a
+workflow change that somebody makes goes through `update_grade()` (one core works out from the markers' states does not).
+With the methods that calculate, both save the agreed grade again, signed by no grader (-1). Measured on 5.3 for work marked 70 and handed in again, the value unchanged in
+every row:
+
+| Act | Grader | `submission_graded` | Grade history before the release |
+|---|---|---|---|
+| Another marker allocated; one marker's own mark (manual) | same | no | nothing |
+| State changed, batch action | same | yes | no value |
+| State changed, quick grading | whoever saved the table | yes | no value |
+| Same mark saved in the form | whoever saved it | yes | no value |
+| Any of these under anonymous marking | as above | never | nothing |
+
+Decided by the owner: a release and a mark saved again answer the hand-in; an allocation, one marker's own mark and a state
+moved back do not. Order of the events, which the rule depends on: the form and quick grading fire `workflow_state_updated`
+(only when it changed), `user_graded`, `submission_graded`; the batch action fires `user_graded`, `submission_graded`,
+`workflow_state_updated` (always). The rule and its reasons are in `CLAUDE.md`, "Rule dates freeze at close".
+
+| Branch | What differs |
+|---|---|
+| 5.2 | Quick grading calls `update_grade()` for every row it saves and only then `update_allocated_markers()`, so `submission_graded` comes before the allocation event. The batch allocation moves no date. |
+| 5.1, 4.5 | Quick grading writes `assign_user_flags.allocatedmarker` and then calls `update_grade()`: `submission_graded` fires and no allocation event does. No `{assign_mark}`, no agreed grade. |

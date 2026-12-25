@@ -821,16 +821,33 @@ history of overrides and extensions.
   reconciler's selectors all ask `team_cycles`. A new selector over team rows asks it too, or
   it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
   statements per row, so it runs through `keep_in_time()`, which stops inside the window.
-- **`assign_grades.timemodified` does not say when a mark was given.** Core restamps it on a
-  release, a marker allocation and a workflow change. For work handed in *before* the old
-  team's answer the grade history decides whether a grader gave a new mark, by value and
-  grader; with no history, the recorded answer stands and nothing opens. When the new team
-  handed in *after* the old answer, a release or a marker allocation counts as its answer, as
-  it does in the assignment itself (`count_submissions_need_grading()` compares the same two
-  instants); telling them apart would need the mark's value stored in the ledger.
+- **`assign_grades.timemodified` does not say when a mark was given.** Under marking workflow core
+  restamps it on a release, a marker allocation, one marker's own mark and a workflow change. So
+  each row keeps the mark (`markvalue`, `markmax`): the one that answered it, or, while
+  `timemarked` is null, the one its hand-in found. `grading_state::is_restamped()` is the one test
+  of an old mark with a new date; the writer, the divergence sweep and `gradebook_changed()` ask it.
+- **What answers work handed in again** (owner decision, 2026-12-25; it was core's rule, the date
+  alone): another mark; the same mark, when core reports that somebody saved it
+  (`submission_graded`) or moved the work past its marking (`workflow_state_updated` to `inreview`
+  or later). Not an answer: an allocation, one marker's own mark (manual method; under maximum and
+  average core makes a new agreed grade at the first new mark, which answers), an agreed grade
+  calculated from the marks of the earlier hand-in, whatever its value (`is_agreed_from_old_marks()`,
+  repeated in SQL by the divergence sweep), and a save that moves the state back or to `inmarking`.
+  A new caller of the writer passes `$stands` only for a fact core reported about that student.
+- **The state and the save are two events of one request, in either order.** The form and quick
+  grading report a changed state, then save (`$leftopen`); the batch action saves, then reports the
+  state, changed or not (`$stoodby`, `take_back_batch_save()`). Both memos last one request.
+- **The grade history cannot replace `markvalue`.** Core pushes nothing to the gradebook before the
+  release, and marker allocation needs marking workflow, so the history is empty exactly there; under
+  anonymous marking it is empty and `submission_graded` never fires. `team_cycles` still reads it for
+  work handed in *before* the old team's answer, where a new mark opens a cycle, by value and
+  grader; with no history, the recorded answer stands and nothing opens.
+- **Without marking workflow the date decides**, event or not: core moves it only on a save there.
+  A null `markvalue` means no earlier mark is known, and the date decides too. Known limit: under
+  anonymous marking, a mark kept as it was with no change of state stays waiting until a later state.
 - **A reader asks the ledger whether a hand-in was answered** (`timemarked`), never the grade's
   value alone: an attempt keeps its old mark when the work is handed in again. The grade's date is
-  read only on cycle 0 (`marking_progress::is_agreed()`), for marks core reports late. A marker's
+  read only where no earlier mark is known (`marking_progress::is_agreed()`), for marks core reports late. A marker's
   own mark counts from the hand-in on; only their save moves `assign_mark.timemodified`.
 - **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
   one, on single-marker activities as decision D1 does on multi-marking ones: `allocmarkerid`

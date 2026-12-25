@@ -1,1 +1,1 @@
-s/\(int\) \$row->cycle === 0 && //;
+s/\$row->markvalue === null && \(int\)/(int)/;
