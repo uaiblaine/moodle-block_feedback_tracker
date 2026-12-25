@@ -173,8 +173,7 @@ final class grading_state {
      *
      * The date alone tells a new mark only without marking workflow: there core
      * moves it when a grader saves. Under workflow it moves for reasons that
-     * mark nothing, so the value decides. A mark is the same when its number is,
-     * or its share of the maximum, since a new maximum may keep one or the other.
+     * mark nothing, so the value decides.
      *
      * @param \stdClass $assign An {assign} row; `markingworkflow` and `grade`, its maximum, are read.
      * @param \stdClass $grade The {assign_grades} row; only `grade` is read.
@@ -183,7 +182,41 @@ final class grading_state {
      * @return bool
      */
     public static function is_restamped(\stdClass $assign, \stdClass $grade, \stdClass $row): bool {
-        if (empty($assign->markingworkflow) || $row->timemarked !== null || $row->markvalue === null) {
+        return $row->timemarked === null && self::is_mark_kept($assign, $grade, $row);
+    }
+
+    /**
+     * Whether answered work has an answer that its workflow state alone gave, with no grade saved.
+     *
+     * The grading form saves none when an activity without a numeric grade is
+     * released with its comment untouched. The grade row then keeps a date from
+     * before the hand-in, which takes nothing back while the mark stands.
+     *
+     * @param \stdClass $assign An {assign} row; `markingworkflow` and `grade`, its maximum, are read.
+     * @param \stdClass $grade The {assign_grades} row; `grade` and `timemodified` are read, both null when there is none.
+     * @param \stdClass $row What the ledger holds: `timesubmitted`, `timemarked`, `markvalue` and `markmax`.
+     * @return bool
+     */
+    public static function is_answered_by_its_state(\stdClass $assign, \stdClass $grade, \stdClass $row): bool {
+        return $row->timemarked !== null
+            && $grade->timemodified !== null
+            && (int) $grade->timemodified <= (int) $row->timesubmitted
+            && self::is_mark_kept($assign, $grade, $row);
+    }
+
+    /**
+     * Whether a grade row still holds the mark the ledger knows, in an activity with marking workflow.
+     *
+     * A mark is the same when its number is, or its share of the maximum, since
+     * a new maximum may keep one or the other.
+     *
+     * @param \stdClass $assign An {assign} row; `markingworkflow` and `grade`, its maximum, are read.
+     * @param \stdClass $grade The {assign_grades} row; only `grade` is read.
+     * @param \stdClass $row What the ledger holds: `markvalue` (null when no mark is known) and `markmax`.
+     * @return bool
+     */
+    private static function is_mark_kept(\stdClass $assign, \stdClass $grade, \stdClass $row): bool {
+        if (empty($assign->markingworkflow) || $row->markvalue === null) {
             return false;
         }
         $earlier = (float) $row->markvalue;

@@ -1,1 +1,1 @@
-s/if \(empty\(\$assign->markingworkflow\) \|\| (\$row->timemarked)/if ($1/;
+s/if \(empty\(\$assign->markingworkflow\) \|\| (\$row->markvalue)/if ($1/;

@@ -459,6 +459,9 @@ class submission_ledger {
         if ($calculated) {
             $grade = clone $grade;
             $grade->timemodified = $timesubmitted;
+        } else if ($existing !== null && $grade !== null && grading_state::is_answered_by_its_state($assign, $grade, $existing)) {
+            $grade = clone $grade;
+            $grade->timemodified = (int) $existing->timemarked;
         }
 
         // The mark this hand-in found. What the grade history says was given has nothing left to compare.

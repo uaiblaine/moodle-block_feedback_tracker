@@ -837,7 +837,9 @@ history of overrides and extensions.
   that student. They differ on a calculated grade: core saves one by itself, so saving it says
   nothing, while moving the work past its marking (a release above all) answers with it.
 - **An old mark somebody stands by answers when they do**, not at the date of the grade row: at the
-  state event that row may still carry the date of an allocation made days before.
+  state event that row may still carry the date of an allocation made days before. The form may save
+  no grade at all then (grade type None, comment untouched): `is_answered_by_its_state()` keeps that
+  answer, in the writer and in the divergence sweep.
 - **The state and the save are two events of one request, in either order.** The form and quick
   grading report a changed state, then save (`$leftopen`); the batch action saves, then reports the
   state, changed or not (`$stoodby`, `take_back_batch_save()`). Both memos last one request.

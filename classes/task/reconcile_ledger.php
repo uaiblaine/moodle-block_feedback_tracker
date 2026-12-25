@@ -751,9 +751,9 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * That includes its grade type "None" branch (`a.grade = 0`), where the
      * grade value is never read: core stores -1 on such a grading, so a value
      * test would select every marked row of the activity on every pass. A grade
-     * nobody signed answers only with a marker's mark for the hand-in. An old
-     * mark that only got a new date ({@see grading_state::is_restamped()}) is
-     * left out in PHP, by the writer's own test.
+     * nobody signed answers only with a marker's mark for the hand-in. Two kinds
+     * of row the date of the mark says nothing about are left out in PHP, by the
+     * writer's own tests ({@see self::is_settled()}).
      *
      * @param array $processable Course ids in scope.
      * @param int $batch Window size.
@@ -770,7 +770,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
             $this->repair_probe(
                 "SELECT l.id AS subid, l.cmid, l.courseid, l.userid, l.groupid,
                         l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam,
-                        l.timemarked, l.markvalue, l.markmax, a.markingworkflow, a.grade AS maxgrade, g.grade AS livegrade
+                        l.timesubmitted, l.timemarked, l.markvalue, l.markmax, a.markingworkflow, a.grade AS maxgrade,
+                        g.grade AS livegrade, g.timemodified AS livedate
                    FROM {block_feedback_tracker_sub} l
                    JOIN {course_modules} cm ON cm.id = l.cmid
                    JOIN {modules} m ON m.id = cm.module AND m.name = :modname
@@ -797,7 +798,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
                     )
                ORDER BY l.id ASC",
                 ['modname' => 'assign', 'nograder' => grading_state::NO_GRADER],
-                static fn(\stdClass $row): bool => !self::is_restamped($row) && self::writer_agrees($row)
+                static fn(\stdClass $row): bool => !self::is_settled($row) && self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
@@ -1036,17 +1037,17 @@ class reconcile_ledger extends \core\task\scheduled_task {
     }
 
     /**
-     * Whether a waiting row probed for its grade has the mark its hand-in found, with a new date.
+     * Whether a row probed for its grade is as the writer would leave it, whatever the date of its mark says: it waits
+     * with the mark its hand-in found, or its state alone answered it.
      *
      * @param \stdClass $row A probe row of {@see self::sweep_grade_divergence()}.
      * @return bool
      */
-    private static function is_restamped(\stdClass $row): bool {
-        return grading_state::is_restamped(
-            (object) ['markingworkflow' => $row->markingworkflow, 'grade' => $row->maxgrade],
-            (object) ['grade' => $row->livegrade],
-            $row
-        );
+    private static function is_settled(\stdClass $row): bool {
+        $assign = (object) ['markingworkflow' => $row->markingworkflow, 'grade' => $row->maxgrade];
+        $grade = (object) ['grade' => $row->livegrade, 'timemodified' => $row->livedate];
+        return grading_state::is_restamped($assign, $grade, $row)
+            || grading_state::is_answered_by_its_state($assign, $grade, $row);
     }
 
     /**

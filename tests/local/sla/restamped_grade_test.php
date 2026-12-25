@@ -261,6 +261,54 @@ final class restamped_grade_test extends \advanced_testcase {
     }
 
     /**
+     * Released in the form with the comment untouched, an activity without a numeric grade saves no grade: the state is all
+     * that answers, and the old date of the grade row takes nothing back.
+     *
+     * @return void
+     */
+    public function test_a_release_that_saves_no_grade_answers_for_good(): void {
+        global $DB;
+        $this->handed_in_again(['grade' => 0], 'readyforreview');
+        $since = time();
+
+        $this->act('form', 'released');
+
+        $this->assertLessThan(
+            $this->handin,
+            (int) $DB->get_field('assign_grades', 'timemodified', ['userid' => $this->student->id]),
+            'Precondition: core saved no grade.'
+        );
+        $this->assertGreaterThanOrEqual($since, (int) $this->row()->timegraded);
+        $this->assertSame(0, $this->repairs());
+        $this->write();
+        $this->assertGreaterThanOrEqual($since, (int) $this->row()->timegraded, 'It stays answered.');
+
+        // The control: the student hands in again, and that waits.
+        $DB->set_field('assign_submission', 'timemodified', time() + 10, ['userid' => $this->student->id]);
+        $this->write();
+        $this->assertSame([2, null], [(int) $this->row()->cycle, $this->row()->timegraded]);
+    }
+
+    /**
+     * An answer the state alone gave goes with the grade row, which core deletes when an attempt is removed.
+     *
+     * @return void
+     */
+    public function test_an_answer_of_the_state_goes_with_its_grade_row(): void {
+        global $DB;
+        $this->handed_in_again(['grade' => 0], 'readyforreview');
+        // Not released: what the student has already been given stays recorded, whatever becomes of the grade.
+        $this->act('form', 'inreview');
+        $this->assertNotNull($this->row()->timegraded, 'Precondition.');
+
+        $DB->delete_records('assign_grades', ['userid' => $this->student->id]);
+
+        $this->assertSame(1, $this->repairs());
+        $this->assertNull($this->row()->timegraded);
+        $this->assertSame(0, $this->repairs());
+    }
+
+    /**
      * Under a method that calculates, a marker's mark still in marking takes the agreed grade away, so the work waits. It
      * is answered once every marker is done, though the grade that comes out is the old one.
      *
