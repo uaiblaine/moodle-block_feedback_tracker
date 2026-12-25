@@ -91,8 +91,8 @@ pipeline locally with `mdl ci moodle-block_feedback_tracker` before pushing
 — see *Debugging CI failures* for this plugin's invocations.
 
 PHPUnit runs as `mdl phpunit m405 block_feedback_tracker`. Its `phpunit.xml`
-is generated at the **stack checkout root** (`$CFG->root`, above `public/`),
-never `public/phpunit.xml`; `mdl phpunit-init <stack>` regenerates it, which
+is generated at the **stack checkout root** (`~/dev/moodle-405`; this version
+has no `public/`); `mdl phpunit-init <stack>` regenerates it, which
 is required after the mounted plugin set changes.
 
 ## Code layout
@@ -817,8 +817,8 @@ history of overrides and extensions.
   it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
   statements per row, so it runs through `keep_in_time()`, which stops inside the window.
 - **`assign_grades.timemodified` does not say when a mark was given.** Core restamps it on a
-  release, a workflow change and a marker allocated in the grading form or in quick grading
-  (not by the batch operation). For work handed in *before* the old
+  release, a workflow change and a save of the grading form or of quick grading over a mark, a
+  marker allocated there included (not by the batch operation). For work handed in *before* the old
   team's answer the grade history decides whether a grader gave a new mark, by value and
   grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
   grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
@@ -1134,9 +1134,9 @@ The canonical guard is in [`lib.php`](lib.php):
   wrapping transaction) and a stubbed `dispose()`. Reuse it for any other
   read-then-insert writer rather than calling a race untestable.
 - **A page a test runs loads `config.php` with `require_once`** (Moodle 4.5 only).
-  `config.php` at the root empties `$CFG` before it calls `lib/setup.php`, which
-  runs once: a page that says `require` inside a test goes on with an empty
-  `$CFG`. From 5.1 on `public/config.php` is a stub that already says
+  `config.php` at the root builds `$CFG` anew before it calls `lib/setup.php`,
+  which runs once: a page that says `require` inside a test goes on without what
+  the setup adds, `$CFG->dirroot` among it. From 5.1 on `public/config.php` is a stub that already says
   `require_once`, so the page tests written there pass without it.
 - **Suite-level guards** — each fails on a change no single-feature test sees:
   `process_memos_test` (a static memo added in `classes/` must also be reset by

@@ -86,9 +86,9 @@ Releases are named with four numbers from now on: this one follows `v4.5-r4`.
 - **Grading a student's new team no longer rewrites the answer their old team got.** The old answer stays as it was
   recorded. The new team's work gets a record of its own when it is handed in after that answer, when a grader gives the
   student a new mark (the grade history tells it by its value or its grader), or when the mark is taken back. When the
-  new team handed in after the old answer, releasing the old mark, or allocating a marker in the grading form or in quick
-  grading, counts as its answer, as it does in the assignment itself. A grade typed into the gradebook for the old team
-  does not. Records rewritten before this version stay as they are.
+  new team handed in after the old answer, releasing the old mark counts as its answer, and so does saving it again in the
+  grading form or in quick grading, to allocate a marker for instance, as in the assignment itself. A grade typed into the
+  gradebook for the old team does not. Records rewritten before this version stay as they are.
 - **Releases and gradebook grades reach every member of a team.** They were missed for the members who had not saved the
   team's work themselves, until the reconciler found them. A student who joins a team that has handed in waits from its
   hand-in like the other members, not from its last edit.
