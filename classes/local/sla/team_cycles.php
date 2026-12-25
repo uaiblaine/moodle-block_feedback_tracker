@@ -49,8 +49,9 @@ namespace block_feedback_tracker\local\sla;
  *
  * A cycle once open follows core's rule for work that needs grading: a grade
  * row newer than the hand-in answers it. So a release of the old mark, or a
- * marker allocated under it in quick grading, answers what the new team handed
- * in after that mark, as it does in the assignment itself.
+ * marker allocated under it in the grading form or in quick grading, answers
+ * what the new team handed in after that mark, as it does in the assignment
+ * itself.
  */
 final class team_cycles {
     /** Write the given row. */
