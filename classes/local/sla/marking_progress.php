@@ -474,9 +474,9 @@ final class marking_progress {
      *   marker who only set their state to "Not marked" or "In marking" has given
      *   none, though core dates their row again;
      * - maximum and average: every marker has a mark, of any hand-in, which is
-     *   when core calculates, and their own row was saved for this one, since core
-     *   signs the grade it calculates with the marker who saved. A state they only
-     *   set in a batch looks the same, and is taken back by the event that follows.
+     *   when core calculates the grade from the mark being saved. A state they
+     *   only set in a batch looks the same, and is taken back by the event that
+     *   follows.
      *
      * A new agreed grade answers by its value, whatever this says.
      *
@@ -501,23 +501,22 @@ final class marking_progress {
         if (!in_array((int) $grade->grader, array_map('intval', $markers), true)) {
             return submission_ledger::STANDS_SAVED;
         }
+        $marks = array_intersect_key(self::marks([$grade])[(int) $grade->id] ?? [], array_flip($markers));
+        if ((string) $assign->multimarkmethod !== 'manual') {
+            return count($marks) >= (int) $assign->markercount ? submission_ledger::STANDS_SAVED : null;
+        }
         $handin = (int) $DB->get_field('block_feedback_tracker_sub', 'timesubmitted', [
             'cmid' => $cmid,
             'userid' => $grade->userid,
             'attemptnumber' => $grade->attemptnumber,
             'iscurrent' => 1,
         ]);
-        $marks = array_intersect_key(self::marks([$grade])[(int) $grade->id] ?? [], array_flip($markers));
-        $saved = array_filter($marks, static fn(\stdClass $mark): bool => (int) $mark->timemodified >= $handin);
-        $own = $saved[(int) $grade->grader] ?? null;
-        if ((string) $assign->multimarkmethod !== 'manual') {
-            $calculates = $own !== null && count($marks) >= (int) $assign->markercount;
-            return $calculates ? submission_ledger::STANDS_SAVED : null;
-        }
         $given = array_filter(
-            $saved,
-            static fn(\stdClass $mark): bool => !in_array($mark->workflowstate, ['notmarked', 'inmarking'], true)
+            $marks,
+            static fn(\stdClass $mark): bool => (int) $mark->timemodified >= $handin
+                && !in_array($mark->workflowstate, ['notmarked', 'inmarking'], true)
         );
+        $own = $given[(int) $grade->grader] ?? null;
         // The two writes of one request can fall on either side of a second.
         $before = $own !== null && (int) $own->timemodified < (int) $grade->timemodified - 1;
         return $before && count($given) >= (int) $assign->markercount ? submission_ledger::STANDS_SAVED : null;

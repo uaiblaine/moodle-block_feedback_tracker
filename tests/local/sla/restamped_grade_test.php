@@ -458,6 +458,7 @@ final class restamped_grade_test extends \advanced_testcase {
         foreach (['timemarked', 'timegraded', 'timeclosed', 'markvalue', 'markmax'] as $field) {
             $DB->set_field('block_feedback_tracker_sub', $field, null, $row);
         }
+        $this->write();
 
         // The teacher's save, which core signs; the event is lost.
         $DB->set_field('assign_grades', 'grader', $this->teachers[0]->id, $submission);
@@ -599,6 +600,16 @@ final class restamped_grade_test extends \advanced_testcase {
         $this->write();
         $this->assertNotNull($this->row()->timegraded);
 
+        // The same in the form with no comment written, where core saves nothing: the state is all that is reported.
+        $this->build(['grade' => 0]);
+        $this->write();
+        $this->activity()->get_user_grade((int) $this->student->id, true);
+        $DB->set_field('assign_grades', 'timemodified', $this->handin + HOURSECS, ['userid' => $this->student->id]);
+        $before = time();
+        $this->save_form($this->teachers[0], $this->student, 0.0, 'released', '');
+        $this->assertGreaterThanOrEqual($before, (int) $this->row()->timegraded);
+        $this->in_a_new_request();
+
         // Sent back after the release and before any answer, such a row answers nothing.
         $this->build(['grade' => 0]);
         $this->write();
@@ -728,7 +739,17 @@ final class restamped_grade_test extends \advanced_testcase {
             $this->in_a_new_request();
         }
 
-        // Nor when the same marker corrects that mark, the other one still missing.
+        // A marker who keeps the agreed grade stands by it, once every marker has a mark.
+        $this->handed_in_again(['markercount' => 2, 'multimarkmethod' => 'maximum']);
+        $this->act('form', 'inmarking');
+        $this->assertNotNull($this->row()->timegraded);
+        $this->in_a_new_request();
+
+        // Nor does a marker who corrects that mark answer, the other one still missing.
+        $this->handed_in_again(['markercount' => 2, 'multimarkmethod' => 'maximum']);
+        $DB->delete_records('assign_mark', ['marker' => $this->teachers[1]->id]);
+        $this->quick_mark($this->teachers[0], 65.0);
+        $this->in_a_new_request();
         $DB->set_field('assign_mark', 'timemodified', $this->handin + HOURSECS, ['marker' => $this->teachers[0]->id]);
         $this->quick_mark($this->teachers[0], 60.0);
         $this->assertNull($this->row()->timegraded);

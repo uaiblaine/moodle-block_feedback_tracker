@@ -80,8 +80,9 @@ Releases are named with four numbers from now on: this one follows `v5.2-r4`.
   state changes. The plugin took that date for an answer and the work left every list. It now waits for a new mark, for a
   teacher to save the same mark again, or for the mark to be released again. Moving the state back, or to *In marking*, with
   the mark untouched is not an answer. This also covers a student's new team.
-    - With several markers, a marker who saves the agreed grade as it was answers the work once every marker has marked the
-      new hand-in. Before that, Moodle 5.2 reports the save exactly as it reports a marker's own mark.
+    - With several markers under the manual method, a marker who saves the agreed grade as it was answers the work once
+      every marker has marked the new hand-in. Before that, Moodle 5.2 reports the save exactly as it reports a marker's
+      own mark.
     - Work whose earlier mark is older than the plugin's first record of it keeps its *Graded - resubmitted* label and its
       line of progress when Moodle gives that mark a new date.
     - A grade typed into the gradebook for such work counts at once instead of at the next reconciliation.

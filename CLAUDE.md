@@ -846,7 +846,8 @@ history of overrides and extensions.
       `marking_progress::meaning_of_save()` tells it from the marks this hand-in has.
 - **Known limits of 5.2, where core reports two acts alike.** Where they cannot be told apart the work keeps waiting,
   because a list that loses work is the worse error; a state past marking or another value always ends the wait.
-    - A marker who keeps the agreed grade is heard only once every mark is in (manual) or their own is (maximum, average).
+    - A marker who keeps the agreed grade is heard only once every marker has marked the new hand-in (manual) or has a mark
+      of any hand-in (maximum, average).
     - Under maximum and average, a new mark that leaves the agreed grade at its value waits when the marker saves it as
       "Not marked" or "In marking" and the state of the work follows: a marker who only sets that state sends the same
       events. "Marking completed" answers.

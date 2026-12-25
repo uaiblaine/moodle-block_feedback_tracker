@@ -1,1 +1,1 @@
-s/\$calculates = \$own !== null && count\(\$marks\) >= \(int\) \$assign->markercount;/\$calculates = \$own !== null;/;
+s/return count\(\$marks\) >= \(int\) \$assign->markercount \? submission_ledger::STANDS_SAVED : null;/return submission_ledger::STANDS_SAVED;/;
