@@ -47,11 +47,10 @@ namespace block_feedback_tracker\local\sla;
  *   leaves the team's work waiting.
  * - Everything else is history and is left alone.
  *
- * A cycle once open follows core's rule for work that needs grading: a grade
- * row newer than the hand-in answers it. So a release of the old mark, or
- * anything else that restamps it (a marker allocated in quick grading, for
- * instance), answers what the new team handed in after that mark, as it does
- * in the assignment itself.
+ * A cycle once open is answered as any other ({@see grading_state}): by a mark
+ * given for it, or by somebody who saves or releases the old one. A marker
+ * allocated under the old mark answers nothing, although the assignment itself
+ * counts the work as graded from then on.
  */
 final class team_cycles {
     /** Write the given row. */

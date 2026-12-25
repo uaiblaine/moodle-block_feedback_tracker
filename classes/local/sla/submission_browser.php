@@ -235,7 +235,7 @@ class submission_browser {
         $namefields = \core_user\fields::for_name()->get_sql('u')->selects;
         $select = "SELECT sub.id, sub.cmid, sub.userid, sub.iteminstance, sub.groupid, sub.timesubmitted,
                           sub.attemptnumber, sub.cycle,
-                          sub.timegraded, sub.timemarked, sub.timeclosed,
+                          sub.timegraded, sub.timemarked, sub.markvalue, sub.timeclosed,
                           sub.closedsource,
                           sub.queuehours, sub.allochours,
                           sub.waitinghours, sub.effectivehours, sub.effectivedays,

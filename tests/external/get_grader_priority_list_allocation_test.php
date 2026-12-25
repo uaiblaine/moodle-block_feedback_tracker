@@ -186,7 +186,13 @@ final class get_grader_priority_list_allocation_test extends \advanced_testcase 
         $DB->set_field('assign_grades', 'timemodified', $handin, $where);
         $this->assertTrue($this->listed($env, $a), 'A grade of the same second leaves it waiting.');
         $DB->set_field('assign_grades', 'timemodified', $handin + 1, $where);
+        $this->assertTrue($this->listed($env, $a), 'Nor does the same grade with a later date: it is the one the hand-in found.');
+
+        // Where no earlier grade is known the date is all there is, compared as core does.
+        $DB->set_field('block_feedback_tracker_sub', 'markvalue', null, ['cmid' => $env->cm->id]);
         $this->assertFalse($this->listed($env, $a), 'Control: a later grade answers it.');
+        $DB->set_field('assign_grades', 'timemodified', $handin, $where);
+        $this->assertTrue($this->listed($env, $a), 'A grade of the same second leaves it waiting.');
     }
 
     /**
