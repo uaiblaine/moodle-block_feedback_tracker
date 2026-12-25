@@ -818,7 +818,8 @@ history of overrides and extensions.
   it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
   statements per row, so it runs through `keep_in_time()`, which stops inside the window.
 - **`assign_grades.timemodified` does not say when a mark was given.** Core restamps it on a
-  release, a workflow change and a marker allocated in quick grading (not by the batch operation). For work handed in *before* the old
+  release, a workflow change and a marker allocated in the grading form or in quick grading
+  (not by the batch operation). For work handed in *before* the old
   team's answer the grade history decides whether a grader gave a new mark, by value and
   grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
   grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is

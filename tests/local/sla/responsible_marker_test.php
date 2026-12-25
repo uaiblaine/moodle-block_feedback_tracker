@@ -428,7 +428,7 @@ final class responsible_marker_test extends \advanced_testcase {
 
         $env->assign->update_allocated_markers($userid, [(int) $second->id]);
         $this->assertEquals($answered, $this->row($env));
-        // Core announces no removal here: the reconciler is what finds it.
+        // Core announces no removal here, so the allocation is read again by hand.
         $env->assign->update_allocated_markers($userid, []);
         submission_ledger::stamp_allocation_for_user(
             (int) $env->cm->id,
