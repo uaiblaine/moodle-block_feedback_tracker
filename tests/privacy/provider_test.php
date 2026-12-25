@@ -86,6 +86,33 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
+     * The mark a cycle keeps is in the student's export, and an unknown one is empty rather than 0.
+     *
+     * @return void
+     */
+    public function test_the_export_carries_the_mark(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$courseid, $user] = $this->seed_user_with_ledger();
+        $context = \context_course::instance($courseid);
+        $exported = function () use ($context, $user): array {
+            writer::reset();
+            provider::export_user_data(new approved_contextlist($user, 'block_feedback_tracker', [$context->id]));
+            $data = writer::with_context($context)->get_data([
+                get_string('pluginname', 'block_feedback_tracker'),
+                get_string('privacy:path:submissions', 'block_feedback_tracker'),
+            ]);
+            $row = (array) reset($data->submissions);
+            return [$row['markvalue'], $row['markmax']];
+        };
+        $this->assertSame([null, null], $exported());
+
+        $DB->set_field('block_feedback_tracker_sub', 'markvalue', 72.5, ['userid' => $user->id]);
+        $DB->set_field('block_feedback_tracker_sub', 'markmax', 100, ['userid' => $user->id]);
+        $this->assertSame([72.5, 100], $exported());
+    }
+
+    /**
      * Deleting the user drops their ledger rows and re-enqueues the
      * (course, group) tuple.
      */

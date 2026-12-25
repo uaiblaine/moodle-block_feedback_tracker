@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (version `2026100530`)
+- **Work handed in again no longer counts as answered when nobody marked it.** On an activity with marking workflow, Moodle
+  gives the old mark a new date when a marker is allocated, when one of several markers marks (manual method) and when the
+  workflow state changes. The plugin took that date for an answer, within two hours, and the work left every list. It now
+  waits for a new mark, for a teacher to save the same mark again, or for the mark to be released again. Moving the state
+  back, or to *In marking*, with the mark untouched is not an answer. Nor is an agreed grade that Moodle calculates again
+  from the markers' earlier marks, for example after a change of method; releasing that grade is. This also covers a
+  student's new team.
+- Work whose earlier mark is older than the plugin's first record of it keeps its *Graded - resubmitted* label and its
+  line of progress when Moodle gives that mark a new date.
+- A grade typed into the gradebook for such work counts at once instead of at the next reconciliation.
+- On an activity without a numeric grade, a teacher who only opened the grading form of work edited after its hand-in was
+  recorded as having answered it. A saved comment answers it, imported with the offline worksheet too.
+- Records closed this way before this version stay as they are. Response times of work answered from now on may be longer,
+  because they run until the work is marked.
+- Under anonymous marking Moodle does not report a saved grade. A mark kept as it was then ends the wait when the work
+  moves on to *In review*, *Ready for release* or *Released*.
+
+### Database (version `2026100530`)
+- Two columns on `block_feedback_tracker_sub`, `markvalue` and `markmax`: the mark that answered the work, or the one it
+  had when it was handed in again, and the activity's maximum at that time. The upgrade fills them for waiting work whose
+  mark is not dated after its hand-in.
+  They are in the course backup (when the ledger is included) and in the student's data export. Nothing shows them.
+
 ### Fixed (version `2026100529`)
 - **Work handed in again returns to its marker's "Grade now" list.** On an activity with marker allocation, a student who
   handed in again within the same attempt, after the grade, was on nobody's list: the allocated marker's because the attempt

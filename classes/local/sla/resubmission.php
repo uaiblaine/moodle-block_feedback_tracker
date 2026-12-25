@@ -56,7 +56,7 @@ final class resubmission {
      * pruned the previous cycle's row.
      *
      * @param array $rows Ledger rows; each needs id, cmid, userid, iteminstance, attemptnumber,
-     *                    cycle, timesubmitted and submissionstatus.
+     *                    cycle, timesubmitted, timemarked, markvalue and submissionstatus.
      * @return array Ledger row id => epoch of the earlier mark, or 0 when unknown.
      */
     public static function previous_marks(array $rows): array {
@@ -117,7 +117,9 @@ final class resubmission {
      *
      * A mark is a grade row with a real value: -1 is mod_assign's "no grade"
      * placeholder, written when a grader merely opens the submission, and a
-     * null value is a cleared grade.
+     * null value is a cleared grade. Core may have given the mark a new date
+     * since: the ledger still knows it as the one this hand-in found, and when it
+     * was given is then unknown.
      *
      * @param array $rows Rows with cycle 0.
      * @return array Ledger row id => epoch of the mark.
@@ -147,6 +149,8 @@ final class resubmission {
             $mark = $marks[(int) $r->iteminstance . ':' . (int) $r->userid . ':' . (int) $r->attemptnumber] ?? 0;
             if ($mark > 0 && $mark < (int) $r->timesubmitted) {
                 $out[(int) $r->id] = $mark;
+            } else if ($mark > (int) $r->timesubmitted && $r->timemarked === null && $r->markvalue !== null) {
+                $out[(int) $r->id] = 0;
             }
         }
         return $out;

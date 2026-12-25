@@ -1,0 +1,1 @@
+s/WHERE timemarked IS NULL\n\s+AND EXISTS/WHERE EXISTS/;
