@@ -124,7 +124,8 @@ final class graded_recomputer_test extends \advanced_testcase {
     }
 
     /**
-     * A holiday entered late corrects the response, the marker's part of it, the class summary and the stored day; a response older than the window keeps what it was measured as.
+     * A holiday entered late corrects the response, the marker's part of it, the class summary and the stored day; a
+     * response older than the window keeps what it was measured as.
      *
      * @return void
      */

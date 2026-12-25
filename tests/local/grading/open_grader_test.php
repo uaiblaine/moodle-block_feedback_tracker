@@ -26,7 +26,6 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\grading;
 
-
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;

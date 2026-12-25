@@ -263,7 +263,7 @@ final class team_cycles_test extends \advanced_testcase {
         );
         $this->assertSame(0, $this->repairs('sweep_missing_team_rows'));
 
-        // A released mark is locked: the teacher takes the release back, marks and releases again.
+        // The teacher takes the release back, marks and releases again.
         $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_INMARKING);
         $this->assertSame(['red then 0 cl'], $this->rows($userid));
         $this->mark($userid, '65');

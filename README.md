@@ -92,7 +92,7 @@ The assignment's own **"Needs grading"** count (its grading summary and the *Req
 | Situation | Feedback Flow | Assignment "Needs grading" |
 |---|---|---|
 | Grade entered only in the gradebook | Answered (tagged "Graded in gradebook") | Still needs grading |
-| Team assignment | One pending item per team member | Not shown on the assignment page; one per team on the course's activity overview |
+| Team assignment | One pending item per team member | Not shown on the assignment page |
 | Student in several groups | Counted once, under the group joined most recently | Counted in each of their groups, filtered by the group you select |
 | Submitted by someone who can grade (a teacher using *Switch role*, a TA) | Not counted, unless *Exclude grader submissions* is turned off | Counted |
 | Enrolment suspended or ended | Dropped by a background sweep that runs every two hours, so it can still count for a while | Dropped at once |
