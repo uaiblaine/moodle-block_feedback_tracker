@@ -135,6 +135,30 @@ final class resubmission_test extends \advanced_testcase {
     }
 
     /**
+     * The mark a first cycle keeps says so too once core has given it a later
+     * date, when it was given being unknown by then. A cycle answered with the
+     * mark it keeps is no resubmission.
+     *
+     * @return void
+     */
+    public function test_cycle_zero_row_remembers_an_earlier_mark(): void {
+        $this->resetAfterTest();
+        [$cm, $student, $assign, $course] = $this->build_environment();
+        [, , $t3] = $this->times();
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        foreach ([$student, $other] as $user) {
+            $this->insert_grade((int) $assign->id, (int) $user->id, $t3 + 60, 75.0);
+        }
+
+        $waiting = $this->ledger_row($cm, $assign, $student, ['timesubmitted' => $t3, 'markvalue' => 75]);
+        $answered = $this->ledger_row($cm, $assign, $other, [
+            'timesubmitted' => $t3, 'timemarked' => $t3 + 60, 'timegraded' => $t3 + 60, 'markvalue' => 75,
+        ]);
+
+        $this->assertSame([(int) $waiting->id => 0], resubmission::previous_marks([$waiting, $answered]));
+    }
+
+    /**
      * The live grade counts only when it is older than the hand-in and holds
      * a real value: a later grade answers the row, and -1 (core's placeholder
      * for a grader who only opened the submission) or a cleared grade is no

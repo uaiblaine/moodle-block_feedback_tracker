@@ -40,7 +40,7 @@ class backup_feedback_tracker_block_structure_step extends backup_block_structur
      */
     private const SUB_FIELDS = [
         'courseid', 'groupid', 'cmid', 'iteminstance', 'userid', 'attemptnumber', 'cycle',
-        'submissionstatus', 'timesubmitted', 'timegraded', 'timemarked', 'timereleased',
+        'submissionstatus', 'timesubmitted', 'timegraded', 'timemarked', 'markvalue', 'markmax', 'timereleased',
         'timeclosed', 'closedsource', 'timedismissed', 'islatest', 'iscurrent', 'gradestate',
         'teamgroupid', 'timeallocated', 'timeallocmarker', 'allocmarkerid', 'allocsource',
         'queuehours', 'allochours', 'allocdays', 'allocbucket', 'timeopens',

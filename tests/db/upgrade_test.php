@@ -36,6 +36,9 @@ use block_feedback_tracker\local\calendar\calendar;
  * @covers ::xmldb_block_feedback_tracker_upgrade
  */
 final class upgrade_test extends \advanced_testcase {
+    /** @var string Reads the number of a savepoint in the source of the upgrade function. */
+    private const SAVEPOINT = '/upgrade_block_savepoint\(\s*true,\s*(\d{10}),/';
+
     /**
      * A site that reached 1.1.0 and set its version below this branch's
      * upgrades without complaint.
@@ -66,7 +69,7 @@ final class upgrade_test extends \advanced_testcase {
 
         $this->assertFalse(get_config('block_feedback_tracker', 'reconcile_cursor_rules'));
         $this->assertSame('5678', get_config('block_feedback_tracker', 'reconcile_cursor_latest'), 'Control.');
-        $this->assertSame('2024100723', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame($this->last_savepoint(), (string) get_config('block_feedback_tracker', 'version'));
     }
 
     /**
@@ -86,7 +89,7 @@ final class upgrade_test extends \advanced_testcase {
 
         $this->assertFalse(get_config('block_feedback_tracker', 'show_perceived_time'));
         $this->assertSame('0', get_config('block_feedback_tracker', 'show_peer_context'), 'Control.');
-        $this->assertSame('2024100723', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame($this->last_savepoint(), (string) get_config('block_feedback_tracker', 'version'));
     }
 
     /**
@@ -120,17 +123,121 @@ final class upgrade_test extends \advanced_testcase {
      * @return void
      */
     public function test_no_savepoint_is_ahead_of_version_php(): void {
-        global $CFG;
-        $pattern = '/upgrade_block_savepoint\(\s*true,\s*(\d{10}),/';
         // Control: the pattern reads a savepoint written the way the steps write it.
-        $this->assertSame(1, preg_match($pattern, "upgrade_block_savepoint(true, 2026042001, 'feedback_tracker');"));
+        $this->assertSame(1, preg_match(self::SAVEPOINT, "upgrade_block_savepoint(true, 2026042001, 'feedback_tracker');"));
 
-        $source = file_get_contents($CFG->dirroot . '/blocks/feedback_tracker/db/upgrade.php');
-        preg_match_all($pattern, $source, $matches);
         $versiondisk = (int) \core_plugin_manager::instance()->get_plugin_info('block_feedback_tracker')->versiondisk;
-        foreach (array_map('intval', $matches[1]) as $savepoint) {
+        foreach ($this->savepoints() as $savepoint) {
             $this->assertLessThanOrEqual($versiondisk, $savepoint);
         }
+    }
+
+    /**
+     * The 2024100726 step adds the two columns of the mark and fills them for work waiting with an earlier mark, which
+     * an allocation made after the upgrade would otherwise pass for its answer. Work without one, work whose mark is
+     * later than its hand-in, and answered work stay unknown. Where nobody recorded its marker yet, the waiting work
+     * learns who that is.
+     *
+     * @return void
+     */
+    public function test_the_mark_step_knows_the_mark_of_waiting_work(): void {
+        global $DB;
+        $this->load_upgrade_lib();
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $assign = $this->getDataGenerator()->create_module('assign', [
+            'course' => $this->getDataGenerator()->create_course()->id, 'grade' => 50,
+        ]);
+        $handin = 1700000000;
+        $cases = [
+            'waiting' => [$handin - 1, 42.5, null],
+            'waiting, marked in the same second' => [$handin, 42.5, null],
+            'waiting, no mark' => [$handin - 1, -1, null],
+            'waiting, no grade row' => [null, null, null],
+            'waiting, dated later' => [$handin + 1, 42.5, null],
+            'answered' => [$handin - 1, 42.5, $handin + 5],
+            'waiting, marker recorded' => [$handin - 1, 42.5, null],
+        ];
+        foreach (array_values($cases) as $i => [$marked, $value, $graded]) {
+            $recorded = $i === count($cases) - 1;
+            $DB->insert_record('block_feedback_tracker_sub', (object) [
+                'courseid' => $assign->course, 'cmid' => $assign->cmid, 'iteminstance' => $assign->id, 'userid' => 1000 + $i,
+                'timesubmitted' => $handin, 'timegraded' => $graded, 'timemarked' => $graded,
+                'timeallocated' => $recorded ? $handin : null, 'allocmarkerid' => $recorded ? 6 : 0,
+            ]);
+            // The first in the list was never allocated to anybody.
+            if ($i > 0) {
+                $DB->insert_record('assign_user_flags', (object) [
+                    'assignment' => $assign->id, 'userid' => 1000 + $i, 'allocatedmarker' => 7,
+                ]);
+            }
+            if ($marked !== null) {
+                $DB->insert_record('assign_grades', (object) [
+                    'assignment' => $assign->id, 'userid' => 1000 + $i, 'attemptnumber' => 0, 'grader' => 2,
+                    'timecreated' => $marked, 'timemodified' => $marked, 'grade' => $value,
+                ]);
+            }
+        }
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('block_feedback_tracker_sub');
+        foreach (['markmax', 'markvalue'] as $name) {
+            $dbman->drop_field($table, new \xmldb_field($name));
+        }
+        set_config('version', 2024100723, 'block_feedback_tracker');
+
+        $this->assertTrue(xmldb_block_feedback_tracker_upgrade(2024100723));
+
+        $known = [];
+        $markers = [];
+        foreach (array_keys($cases) as $i => $case) {
+            $row = $DB->get_record('block_feedback_tracker_sub', ['userid' => 1000 + $i], '*', MUST_EXIST);
+            $known[$case] = $row->markvalue === null ? null : [(float) $row->markvalue, (int) $row->markmax];
+            $markers[$case] = (int) $row->allocmarkerid;
+        }
+        $this->assertSame([
+            'waiting' => [42.5, 50],
+            'waiting, marked in the same second' => [42.5, 50],
+            'waiting, no mark' => null,
+            'waiting, no grade row' => null,
+            'waiting, dated later' => null,
+            'answered' => null,
+            'waiting, marker recorded' => [42.5, 50],
+        ], $known);
+        $this->assertSame([
+            'waiting' => 0,
+            'waiting, marked in the same second' => 7,
+            'waiting, no mark' => 0,
+            'waiting, no grade row' => 0,
+            'waiting, dated later' => 0,
+            'answered' => 0,
+            'waiting, marker recorded' => 6,
+        ], $markers);
+        $this->assertSame($this->last_savepoint(), (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertDebuggingNotCalled();
+    }
+
+    /**
+     * The savepoints of the upgrade function, in the order it takes them.
+     *
+     * @return int[]
+     */
+    private function savepoints(): array {
+        global $CFG;
+        preg_match_all(
+            self::SAVEPOINT,
+            file_get_contents($CFG->dirroot . '/blocks/feedback_tracker/db/upgrade.php'),
+            $matches
+        );
+        return array_map('intval', $matches[1]);
+    }
+
+    /**
+     * The version a site records once every step has run.
+     *
+     * @return string
+     */
+    private function last_savepoint(): string {
+        return (string) max($this->savepoints());
     }
 
     /**
@@ -183,6 +290,6 @@ final class upgrade_test extends \advanced_testcase {
 
         $this->assertSame($moved ? 8 : 7, calendar::current_version());
         $this->assertSame($moved ? 8 : 7, calendar::site_version());
-        $this->assertSame('2024100723', (string) get_config('block_feedback_tracker', 'version'));
+        $this->assertSame($this->last_savepoint(), (string) get_config('block_feedback_tracker', 'version'));
     }
 }

@@ -54,10 +54,10 @@ final class allocation_scope {
      * `timemarked`, which the writer does only for a mark later than the
      * hand-in. The grade's own date is not enough: core moves it, with the mark
      * untouched, when the workflow state changes or a marker is saved in quick
-     * grading, and the earlier mark would pass for a new one. On the attempt's
-     * first cycle no earlier mark was recorded, and there the date is read too,
-     * because core reports no grading made under anonymous marking and the
-     * ledger learns of it hours later.
+     * grading, and the earlier mark would pass for a new one. Where the ledger
+     * knows of no earlier mark the date is read too, because core reports no
+     * grading made under anonymous marking and the ledger learns of it hours
+     * later.
      *
      * Everything is a correlated sub-query, so the condition adds no join to
      * the caller's query and its LIMIT applies to rows that already satisfy
@@ -100,7 +100,7 @@ final class allocation_scope {
                                         AND {$prefix}g.attemptnumber = $row.attemptnumber
                                         AND {$prefix}g.grade >= 0
                                         AND ($row.timemarked IS NOT NULL
-                                             OR ($row.cycle = 0 AND {$prefix}g.timemodified > $row.timesubmitted)))))";
+                                             OR ($row.markvalue IS NULL AND {$prefix}g.timemodified > $row.timesubmitted)))))";
         return [$sql, [$prefix . 'viewer' => $viewerid]];
     }
 }
