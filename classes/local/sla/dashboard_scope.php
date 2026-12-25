@@ -180,6 +180,29 @@ class dashboard_scope {
     }
 
     /**
+     * A short stamp of the courses and groups the user may see now, for a cache key.
+     *
+     * An answer cached under it stops matching when any of them changes. The
+     * visibility SQL cannot serve: get_in_or_equal() numbers its placeholders
+     * differently on every call.
+     *
+     * @param int $userid
+     * @return string Safe in a cache key.
+     */
+    public static function digest(int $userid): string {
+        $scope = self::visible_course_ids($userid);
+        if ($scope === null) {
+            return 'all';
+        }
+        group_access::prime($scope, $userid);
+        $seen = [];
+        foreach ($scope as $courseid) {
+            $seen[$courseid] = group_access::visible_group_ids($courseid, $userid);
+        }
+        return sha1(json_encode($seen));
+    }
+
+    /**
      * Drop the memo. Test helper.
      *
      * @return void

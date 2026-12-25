@@ -32,8 +32,9 @@ use block_feedback_tracker\local\sla\process_memos;
 
 /**
  * Every five minutes, reads up to `recompute_batch_size` tuples from
- * {block_feedback_tracker_queue} in FIFO order and queues one `recompute_one`
- * adhoc task per tuple. A scheduled task runs on one cron worker at a time,
+ * {block_feedback_tracker_queue}, new work ahead of the backlog
+ * ({@see dirty_queue::pop_batch()}), and queues one `recompute_one` adhoc task
+ * per tuple. A scheduled task runs on one cron worker at a time,
  * while any worker can claim an adhoc task, so dispatching spreads the
  * recompute work across the cluster.
  *

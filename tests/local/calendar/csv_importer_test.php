@@ -151,4 +151,40 @@ final class csv_importer_test extends \advanced_testcase {
         $this->assertCount(1, $result['errors']);
         $this->assertSame('Custom format hint', $result['errors'][0]['message']);
     }
+
+    /**
+     * A note is cleaned as the day form's is, so a tag cannot fail the services that return it.
+     *
+     * @return void
+     */
+    public function test_a_note_is_stored_without_markup(): void {
+        global $DB;
+        $this->resetAfterTest();
+        csv_importer::import('2026-04-03, holiday, Good <b>Friday</b>, R&D', 0);
+        $this->assertSame(
+            'Good Friday, R&D',
+            $DB->get_field('block_feedback_tracker_cday', 'note', ['daydate' => 20260403])
+        );
+    }
+
+    /**
+     * A note the column cannot hold is that line's error; the lines around it are saved.
+     *
+     * @return void
+     */
+    public function test_a_long_note_is_reported_and_the_other_lines_saved(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $fits = str_repeat('é', csv_importer::NOTE_MAX);
+        $result = csv_importer::import(
+            "2026-04-03, holiday, $fits\n2026-04-04, holiday, {$fits}x\n2026-04-05, holiday",
+            0
+        );
+
+        $this->assertSame(2, $result['saved']);
+        $this->assertSame([2], array_column($result['errors'], 'line'));
+        $this->assertStringContainsString('256', $result['errors'][0]['message']);
+        $this->assertSame($fits, $DB->get_field('block_feedback_tracker_cday', 'note', ['daydate' => 20260403]));
+        $this->assertFalse($DB->record_exists('block_feedback_tracker_cday', ['daydate' => 20260404]));
+    }
 }

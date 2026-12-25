@@ -66,12 +66,31 @@ class calendar {
     }
 
     /**
-     * Increment and persist the calendar version. Returns the new value.
+     * The calendar version of the last change that reached every course.
+     *
+     * Answered work measured under an earlier one is measured again. A pause of
+     * one course or group moves {@see self::current_version()} alone, because
+     * the caches are keyed on it, and has its own rows marked instead
+     * ({@see \block_feedback_tracker\task\remeasure_scope}).
      *
      * @return int
      */
-    public static function bump_version(): int {
+    public static function site_version(): int {
+        $v = get_config('block_feedback_tracker', 'sitecalver');
+        return $v === false ? self::current_version() : (int) $v;
+    }
+
+    /**
+     * Increment and persist the calendar version. Returns the new value.
+     *
+     * @param bool $everywhere Whether the change reaches every course.
+     * @return int
+     */
+    public static function bump_version(bool $everywhere = true): int {
         $next = self::current_version() + 1;
+        if ($everywhere || get_config('block_feedback_tracker', 'sitecalver') === false) {
+            set_config('sitecalver', (string) ($everywhere ? $next : $next - 1), 'block_feedback_tracker');
+        }
         set_config('calver', (string) $next, 'block_feedback_tracker');
         return $next;
     }
@@ -200,7 +219,9 @@ class calendar {
      *
      * Active days accumulate within their business-hours window; inactive
      * days contribute zero and produce one pause record for the whole day.
-     * A sub-day optional event is resolved by {@see day_rule_resolver::for_date()},
+     * A holiday or recess set not to pause the clock is an ordinary day of the
+     * week: one on a paused weekend stays paused. Only a school day overrides
+     * the weekend. A sub-day optional event is resolved by {@see day_rule_resolver::for_date()},
      * not here.
      *
      * @param string $daytype One of self::DAYTYPE_*.
@@ -208,19 +229,20 @@ class calendar {
      * @return bool
      */
     public static function is_active_day(string $daytype, bool $isweekend): bool {
+        $pausedweekend = $isweekend && self::excludeweekends();
         switch ($daytype) {
             case self::DAYTYPE_SCHOOLDAY:
                 return true;
             case self::DAYTYPE_HOLIDAY:
-                return !self::excludeholidays();
+                return !self::excludeholidays() && !$pausedweekend;
             case self::DAYTYPE_RECESS:
-                return !self::excluderecesses();
+                return !self::excluderecesses() && !$pausedweekend;
             case self::DAYTYPE_CLOSED:
             case self::DAYTYPE_OPTIONAL:
                 return false;
             case self::DAYTYPE_IMPLICIT:
             default:
-                return !($isweekend && self::excludeweekends());
+                return !$pausedweekend;
         }
     }
 

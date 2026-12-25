@@ -10,7 +10,7 @@ Moodle version**: this checkout, `MOODLE_405_STABLE`, is the Moodle 4.5 branch
 (`$plugin->requires = 2024100700`, `$plugin->supported = [405, 405]`); `main` is the
 Moodle 5.3 branch, the same commit as `MOODLE_503_STABLE`; `MOODLE_502_STABLE` is 5.2 and `MOODLE_501_STABLE` is 5.1. New
 work lands on `main` and is backported here. Releases follow the fleet
-pattern: one per branch, tagged `v<moodle>-r<N>` (this branch: `v4.5-r1`), the
+pattern: one per branch, tagged `v<moodle>.0.<N>` (this branch: `v4.5.0.5`; `v4.5-r4` and older kept their names), the
 same name in `$plugin->release`, with the `git archive` zip of the tag
 attached. CI is the
 **moodle-an-hochschulen/moodle-workflows** reusable workflow, one call in
@@ -78,7 +78,7 @@ mounted stacks.
 
 | Command | What it does |
 |---------|--------------|
-| `mdl grunt m502 blocks/feedback_tracker` | Rebuild `amd/build/**/*.min.js` from `amd/src/`. Core's `amd` task is `eslint:amd` + `rollup`, so this lints the JS on the way. Required before committing JS. |
+| `mdl grunt m405 blocks/feedback_tracker` | Rebuild `amd/build/**/*.min.js` from `amd/src/`. Core's `amd` task is `eslint:amd` + `rollup`, so this lints the JS on the way. Required before committing JS. |
 | `mdl ci moodle-block_feedback_tracker --only grunt` | The CI JS/CSS gate itself: `grunt --max-lint-warnings 0` (ESLint + Stylelint). |
 | `xmllint --noout --schema ~/dev/moodle-502/public/lib/xmldb/xmldb.xsd db/install.xml` | Validate the XMLDB schema. Core libs sit under `public/` on the 5.x split layout. |
 
@@ -90,9 +90,9 @@ the plugin and phpcs would otherwise scan the result. Reproduce the whole
 pipeline locally with `mdl ci moodle-block_feedback_tracker` before pushing
 — see *Debugging CI failures* for this plugin's invocations.
 
-PHPUnit runs as `mdl phpunit m502 block_feedback_tracker`. Its `phpunit.xml`
-is generated at the **stack checkout root** (`$CFG->root`, above `public/`),
-never `public/phpunit.xml`; `mdl phpunit-init <stack>` regenerates it, which
+PHPUnit runs as `mdl phpunit m405 block_feedback_tracker`. Its `phpunit.xml`
+is generated at the **stack checkout root** (`~/dev/moodle-405`; this version
+has no `public/`); `mdl phpunit-init <stack>` regenerates it, which
 is required after the mounted plugin set changes.
 
 ## Code layout
@@ -121,6 +121,7 @@ classes/
                              formatting (numfmt), bulk-removal rows
     payload/                 responsiveness_payload (block + WS share this)
     score/                   responsiveness_calculator (5-term formula) + peer_stats
+                             + course_score (the one mean of the group scores)
     sla/                     Ledger, rollup, observer, course_access gate
 cli/                         reset / recompute_all / recompute_one / backfill_* /
                              dismiss_legacy_pending maintenance scripts
@@ -435,6 +436,12 @@ standalone lowercase comment.
 - `block_feedback_tracker_group` is a **materialized** rollup: after changing
   any rollup computation, existing rows stay stale until recomputed — run
   `cli/recompute_all.php` (or let `drain_queue` process re-enqueued tuples).
+- A rollup column computed over a time window changes with no event. The hourly
+  `recompute_pending` queues, through `local\sla\expired_rollups`, each tuple
+  not recomputed for a day that still carries one. A new windowed column must
+  be null (or 0) when its window is empty, and is added to that query when it
+  can hold a value while the ones listed there do not; otherwise a finished
+  class keeps it for ever, or is queued every day.
 
 ### Upgrade savepoints
 
@@ -672,6 +679,30 @@ handler by those counts, not by how many loops or queries its source
 contains: a loop over one person's attempts or over a course's groups is
 within the contract.
 
+## The dirty queue's order (`local/sla/dirty_queue.php`)
+
+The drain gives up to half of each batch to the newest of `NEW_WORK` (`submission`,
+`grade`), and the rest to the oldest rows of the whole queue, in turns, so a run cut short
+serves both. So the reason is part of the contract: **a walk over many tuples never queues with
+those two.** The hourly pass (`window`) also leaves a queued row where it is: it reaches every
+waiting tuple, and re-stamping them would starve those the drain had not reached. A walk names another reason, or runs inside `dirty_queue::in_bulk()` when it writes
+through the methods a person's action uses (the backfill, the reconciler's repairs, the
+re-attribution of a deleted group).
+
+## What a calendar change recalculates (`local/sla/graded_recomputer.php`)
+
+Every new `calver` makes the hourly task measure the pending rows again. The
+answered rows inside `rollup_service::window_days()` (owner decision,
+2026-12-23), and then the stored daily figures of those days, follow
+`calendar::site_version()`, which only a change that reaches every course
+moves: a pause of one course or group marks its own rows (`remeasure_scope`,
+ten minutes later, for writers that had read the old pauses). Rows go in the
+order they were last measured and the days never wait for the last row, so
+frequent edits delay a figure and never starve it; keep both properties. Older answers keep
+their hours: no headline reads them, and the calendar rows they were measured
+with may be purged. A new measure of an answered row goes in
+`submission_ledger::measure_again()` too, or a calendar change leaves it behind.
+
 ## Reconciliation sweeps (`classes/task/reconcile_ledger.php`)
 
 Every sweep goes through `walk()`: a cheap **window** query fetches up to
@@ -779,11 +810,66 @@ history of overrides and extensions.
   that rewrites these columns: one that reached closed cycles would erase the
   record, and one over open cycles only would run a group-sized write in a
   teacher's request for columns nothing reads.
+- **Whose work a mark is for is decided in one place, `local\sla\team_cycles`.** Core keeps
+  one mark, one release and one gradebook grade per student, whatever team the work was handed
+  in with, so an answered row stays its team's and the writer, `follow_team()` and the
+  reconciler's selectors all ask `team_cycles`. A new selector over team rows asks it too, or
+  it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
+  statements per row, so it runs through `keep_in_time()`, which stops inside the window.
+- **`assign_grades.timemodified` does not say when a mark was given.** Core also
+  restamps it with the mark untouched: on a release, a workflow change made in bulk and a marker
+  allocated in quick grading, for instance (the batch allocation does not). For work handed in *before* the old
+  team's answer the grade history decides whether a grader gave a new mark, by value and
+  grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
+  grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
+  taken back, saved again that way and released again reads as a new one. When the new team
+  handed in *after* the old answer, a release or a marker allocation counts as its answer, as
+  it does in the assignment itself (`count_submissions_need_grading()` compares the same two
+  instants); telling them apart would need the mark's value stored in the ledger.
+- **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
+  one: `allocmarkerid` follows core's allocation only while the row is open. The writer reads the marker again when
+  a withdrawn mark opens the row.
 - **Group changes move rows, not dates.** `group_member_added` /
   `group_member_removed` run `submission_ledger::reattribute_user()` for the
   one user; `group_deleted` queues one `reattribute_users` task for the
   course and group (core's duplicate check), which walks the users whose rows
   reported under the group in pages, with no ceiling.
+
+## Anonymous marking (`local/grading/anonymity.php`)
+
+`anonymity` is the one rule for naming a student: it mirrors
+`assign::is_blind_marking()` and `assign::fullname()`, so without
+`mod/assign:viewblinddetails` a viewer gets "Participant N" until the
+identities are revealed.
+
+- **A surface that names a student goes through `anonymity::identities()`**,
+  never `fullname()` on a ledger row. An anonymous row carries `userid` 0 and
+  the number in `blindid`; a named one the other way round. No other field may
+  carry the id.
+- **A search, a sort or a filter over `{user}` leaves out the activities of
+  `anonymity::hidden_in_course()`**, tie-breaks included: a match or a position
+  names the student as well as a column does.
+- **Grade links name the student through `graderUrl()` and
+  `grader_filters::open()`.** Under anonymity a user id is refused, even beside
+  a valid number: any answer that depends on both says whose number it is.
+- **A grade link is drawn by `components/GradeLink`**, never by hand: a gated
+  one posts the session key to `pages/open_grader.php`, which changes nothing
+  for any other request. No address carries the key (`js_php_lockstep_test`).
+- Missing numbers are created here, for the listed rows, under a lock. Core's
+  `get_uniqueid_for_user()` writes `$SESSION->activegroup`, which a service
+  declared `readonlysession` must not, and numbers the whole class.
+- Groups stay visible, because core shows them under anonymous marking.
+
+## Refused activities (`local/grading/activity_access.php`)
+
+The plugin's capabilities are per course. A list of submissions, and anything
+that opens one, also leaves out the activities `activity_access` says are
+refused to the viewer, before it counts (owner decision, 2026-12-23: only an
+explicit refusal, what the course gives and the activity takes, or a hidden
+activity). Whoever lacks `mod/assign:grade` in the course is refused nothing.
+The figures about a whole class still count those submissions, and the README
+says so: the totals of the block, of the dashboard and at the top of the course
+report (the class rollup), and the report's academic-days strip.
 
 ## Submission-status scope (submitted-only)
 
@@ -976,6 +1062,15 @@ without one.
   `local\sla\group_access::visible_group_ids()` — `null` = unrestricted, `[]` =
   nothing visible (short-circuit), `int[]` = whitelist that **never** includes
   groupid 0 ("ungrouped" is unrestricted-only). Don't reimplement.
+- A service that names a group asks `group_access::unnamed_group_ids()` too: a
+  group core hides from the viewer is shown by its number
+  (`responsiveness_payload::fallback_group_name()`), its order included. The
+  figures and rows of that group stay, unrestricted or not. Every file that reads
+  group records asks it or has its reason in `hidden_group_names_test`.
+- A cached answer built from what a viewer may see carries that in its key
+  (`dashboard_scope::digest()`, or `responsiveness_payload::groups_stamp()`,
+  which covers the names too and which the browser's kept pages use), or it
+  outlives a lost course, group or name.
 
 ## Capability checks
 
@@ -1038,6 +1133,11 @@ The canonical guard is in [`lib.php`](lib.php):
   `preventResetByRollback()` (on PostgreSQL a collision aborts the test's
   wrapping transaction) and a stubbed `dispose()`. Reuse it for any other
   read-then-insert writer rather than calling a race untestable.
+- **A page a test runs loads `config.php` with `require_once`** (Moodle 4.5 only).
+  `config.php` at the root builds `$CFG` anew before it calls `lib/setup.php`,
+  which runs once: a page that says `require` inside a test goes on without what
+  the setup adds, `$CFG->dirroot` among it. From 5.1 on `public/config.php` is a stub that already says
+  `require_once`, so the page tests written there pass without it.
 - **Suite-level guards** — each fails on a change no single-feature test sees:
   `process_memos_test` (a static memo added in `classes/` must also be reset by
   `process_memos::reset()`), `ci_matrix_test` (the branches of
@@ -1416,7 +1516,7 @@ a mount-time loader) without `TypeError: finally is not a function`.
 
 Every new `amd/src/**/*.js` file must have its `amd/build/**/*.min.js`
 counterpart committed in the same PR. Build with
-`mdl grunt m502 blocks/feedback_tracker`.
+`mdl grunt m405 blocks/feedback_tracker`.
 
 `amd/build/**` is **tracked** in git (not gitignored) — Moodle serves the
 compiled bundle, not `amd/src`. When resolving a cherry-pick conflict,
@@ -1429,7 +1529,7 @@ amd/build/...` is a valid way to restore it.
 - The stacks serve `amd/build/*.min.js`, not `amd/src`, even with
   `cachejs = false`: Moodle reads `amd/src` only when the `.map` beside the build
   is missing. An edit is therefore live only after
-  `mdl grunt m502 blocks/feedback_tracker`, and a mutation test that skips the
+  `mdl grunt m405 blocks/feedback_tracker`, and a mutation test that skips the
   rebuild silently tests the old build.
 - Visit `/blocks/feedback_tracker/pages/spike_react.php` as site admin
   (e.g. http://localhost:8501/…) for a quick smoke test of the Preact
@@ -1522,9 +1622,9 @@ README's requirements line diverge the same way**: each branch names its own
   mdl ci moodle-block_feedback_tracker --only grunt          # ESLint + Stylelint
   mdl ci moodle-block_feedback_tracker                       # full static + PHPUnit
   mdl ci moodle-block_feedback_tracker --behat               # add the Behat leg
-  mdl phpunit m502 block_feedback_tracker                    # this plugin's testsuite
-  mdl behat m502 @block_feedback_tracker                     # this plugin's scenarios
-  mdl grunt m502 blocks/feedback_tracker                     # rebuild amd/build
+  mdl phpunit m405 block_feedback_tracker                    # this plugin's testsuite
+  mdl behat m405 @block_feedback_tracker                     # this plugin's scenarios
+  mdl grunt m405 blocks/feedback_tracker                     # rebuild amd/build
   ```
 
 - `mdl ci` defaults to the 5.1 leg (`--branch MOODLE_501_STABLE --php 8.3

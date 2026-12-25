@@ -190,6 +190,56 @@ final class drain_queue_test extends \advanced_testcase {
     }
 
     /**
+     * What somebody just did is dispatched by the next run, however long the backlog of the hourly pass is, and
+     * the backlog keeps its share of the run, oldest first.
+     *
+     * @return void
+     */
+    public function test_new_work_does_not_wait_behind_the_backlog(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_config();
+        set_config('recompute_batch_size', '4', 'block_feedback_tracker');
+        $now = time();
+        foreach (range(1, 12) as $i) {
+            dirty_queue::enqueue(100 + $i, 0, dirty_queue::REASON_WINDOW);
+            $DB->set_field('block_feedback_tracker_queue', 'timeenqueued', $now - 600 + $i, ['courseid' => 100 + $i]);
+        }
+        dirty_queue::enqueue(7, 1, dirty_queue::REASON_GRADE);
+        dirty_queue::enqueue(8, 1, dirty_queue::REASON_SUBMISSION);
+        // The hourly pass reaches one of them before the drain does.
+        dirty_queue::enqueue(7, 1, dirty_queue::REASON_WINDOW);
+
+        $this->assertSame([7, 8, 101, 102], $this->dispatched_by_a_run());
+
+        // A flood of new work leaves the oldest rows half of the run.
+        foreach (range(1, 6) as $i) {
+            dirty_queue::enqueue(200 + $i, 0, dirty_queue::REASON_SUBMISSION);
+            $DB->set_field('block_feedback_tracker_queue', 'timeenqueued', $now + $i, ['courseid' => 200 + $i]);
+        }
+        $this->assertSame([103, 104, 205, 206], $this->dispatched_by_a_run());
+    }
+
+    /**
+     * Run the drain, then every task it queued.
+     *
+     * @return int[] The courses it dispatched, in order of id.
+     */
+    private function dispatched_by_a_run(): array {
+        global $DB;
+        (new drain_queue())->execute();
+        $courseids = [];
+        foreach (\core\task\manager::get_adhoc_tasks(recompute_one::class) as $task) {
+            $courseids[] = (int) $task->get_custom_data()->courseid;
+        }
+        $DB->delete_records('task_adhoc');
+        [$insql, $params] = $DB->get_in_or_equal($courseids);
+        $DB->delete_records_select('block_feedback_tracker_queue', "courseid $insql", $params);
+        sort($courseids);
+        return $courseids;
+    }
+
+    /**
      * Score-formula and calendar settings read by rollup_service.
      */
     private function seed_config(): void {

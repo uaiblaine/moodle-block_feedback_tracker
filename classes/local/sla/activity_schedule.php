@@ -26,6 +26,8 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\sla;
 
+use block_feedback_tracker\local\plaintext;
+
 /**
  * Builds the list of `mod_assign` activities for a course and resolves, per
  * group, the effective open/close dates plus the action a teacher can take in
@@ -101,7 +103,7 @@ class activity_schedule {
             $item->cmid = (int) $cm->id;
             $item->instance = $instance;
             // Filtered in the module context but not escaped: the block's text nodes and PARAM_TEXT escape it.
-            $item->name = $cm->get_formatted_name(['escape' => false]);
+            $item->name = plaintext::from_formatted($cm->get_formatted_name(['escape' => false]));
             $item->groupmode = (int) groups_get_activity_groupmode($cm, $course);
             $item->canmanage = has_capability('mod/assign:manageoverrides', $cm->context, $userid);
             $item->assign = $arow;

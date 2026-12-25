@@ -29,6 +29,7 @@ namespace block_feedback_tracker\task;
 use block_feedback_tracker\local\audit\recompute_log;
 use block_feedback_tracker\local\sla\course_access;
 use block_feedback_tracker\local\sla\process_memos;
+use block_feedback_tracker\local\sla\removal_grace;
 use block_feedback_tracker\local\sla\submission_ledger;
 
 /**
@@ -48,6 +49,11 @@ use block_feedback_tracker\local\sla\submission_ledger;
  * {@see course_access::is_processable()}: that method also requires the course
  * to be visible, so hiding a course, as archiving does, would read as "the
  * block is gone" and trigger the deletion.
+ *
+ * The site setting is asked again too: an administrator who turns the cleanup
+ * off inside the grace period keeps the histories. A task marked `explicit`
+ * finishes a "discard now" the administrator confirmed
+ * ({@see bulk_remove_blocks}), which does not depend on that setting.
  */
 class discard_course_data extends \core\task\adhoc_task {
     /**
@@ -83,6 +89,14 @@ class discard_course_data extends \core\task\adhoc_task {
         if (course_access::block_present_for_course($courseid)) {
             mtrace(sprintf(
                 'discard_course_data: course %d has the block again; keeping its history.',
+                $courseid
+            ));
+            return;
+        }
+
+        if (empty($data['explicit']) && !removal_grace::is_active()) {
+            mtrace(sprintf(
+                'discard_course_data: the cleanup was turned off; keeping the history of course %d.',
                 $courseid
             ));
             return;

@@ -29,11 +29,13 @@ namespace block_feedback_tracker\task;
 use block_feedback_tracker\local\audit\recompute_log;
 use block_feedback_tracker\local\sla\course_access;
 use block_feedback_tracker\local\sla\dirty_queue;
+use block_feedback_tracker\local\sla\gradebook_response;
 use block_feedback_tracker\local\sla\grading_state;
 use block_feedback_tracker\local\sla\process_memos;
 use block_feedback_tracker\local\sla\retention;
 use block_feedback_tracker\local\sla\submission_ledger;
 use block_feedback_tracker\local\sla\submission_status;
+use block_feedback_tracker\local\sla\team_cycles;
 
 /**
  * Repairs the ledger for the mutations mod_assign performs without emitting
@@ -86,13 +88,6 @@ class reconcile_ledger extends \core\task\scheduled_task {
     private const LAST_SWEEP_KEY = 'reconcile_last_sweep';
 
     /**
-     * Courses the departed-participant sweep visits per tick. A constant rather
-     * than a setting: the tick's real bound is the time cap, and this only stops
-     * one sweep spending the whole of it before the deadline is next tested.
-     */
-    private const COURSES_PER_TICK = 25;
-
-    /**
      * Ceiling on the window size, whatever the setting says. A window becomes
      * an `id IN (...)` list of that many placeholders in the probe, and
      * PostgreSQL refuses a statement carrying more than 65 535 of them.
@@ -110,6 +105,9 @@ class reconcile_ledger extends \core\task\scheduled_task {
      *          sweep visits no course).
      */
     private int $sweepdeadline = 0;
+
+    /** @var int|null Last driving id an act finished with when its time ran out inside a window, or null. */
+    private ?int $stoppedat = null;
 
     /**
      * @var array<string, bool> Whether each sweep spent its driving set this
@@ -174,7 +172,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
         }
         $batch = min($batch, self::MAX_BATCH);
         /* A cap of its own rather than drain_time_cap_seconds: the drain only
-         * queues a few hundred rows, while this runs eight diffs against the
+         * queues a few hundred rows, while this runs nine diffs against the
          * assignment tables. The upgrade step that introduced the setting
          * seeded it from drain_time_cap_seconds. */
         $timecap = (int) (get_config('block_feedback_tracker', 'reconcile_time_cap_seconds')
@@ -190,6 +188,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
             'orphan' => 'sweep_orphans',
             'participant' => 'sweep_departed_participants',
             'allocation' => 'sweep_unstamped_allocations',
+            'teamdrift' => 'sweep_team_drift',
         ];
         /* Resume after the last sweep that ran, so the tail of the registry is
          * reached on a site whose ticks run out of budget. The marker is the
@@ -358,6 +357,12 @@ class reconcile_ledger extends \core\task\scheduled_task {
             $examined += count($rows);
             $cursor = (int) array_key_last($rows);
             $acted += $act($rows);
+            if ($this->stoppedat !== null) {
+                // The act ran out of time inside the window: the next tick takes it up from there.
+                $cursor = $this->stoppedat;
+                $this->stoppedat = null;
+                break;
+            }
             if (count($rows) < $batch) {
                 $exhausted = true;
                 break;
@@ -400,16 +405,68 @@ class reconcile_ledger extends \core\task\scheduled_task {
      *
      * @param string $template Probe SQL with {@see self::WINDOW_TOKEN} where the `id IN (...)` predicate goes.
      * @param array $params Probe parameters (never prefixed `w`, which the window uses).
+     * @param callable|null $keep Takes one row, returns whether it is repaired; for what SQL cannot tell alike everywhere.
+     * @param callable|null $filter Takes the probed rows, returns such a callable; for one that reads for all of them first.
      * @return callable Takes one window (array), returns the rows queued for repair (int).
      */
-    private function repair_probe(string $template, array $params): callable {
+    private function repair_probe(
+        string $template,
+        array $params,
+        ?callable $keep = null,
+        ?callable $filter = null
+    ): callable {
         global $DB;
-        return function (array $window) use ($DB, $template, $params): int {
+        return function (array $window) use ($DB, $template, $params, $keep, $filter): int {
             [$wsql, $wparams] = $DB->get_in_or_equal(array_keys($window), SQL_PARAMS_NAMED, 'w');
             $rows = $DB->get_records_sql(str_replace(self::WINDOW_TOKEN, $wsql, $template), $wparams + $params);
+            $rows = self::without_left_teams($rows);
+            $keep = $filter === null ? $keep : $filter($rows);
+            $rows = $keep === null ? $rows : $this->keep_in_time($rows, $keep);
             $this->buffer_repairs($rows);
             return count($rows);
         };
+    }
+
+    /**
+     * Filter a window's probed rows, stopping when the sweep's share of the tick is spent.
+     *
+     * A filter that asks the writer costs a few statements a row, so a window
+     * of candidates can outlast the share, which {@see self::walk()} tests
+     * between windows only. At least one row is asked each time, and the rows
+     * left are asked by the next tick.
+     *
+     * @param array $rows Probe rows keyed by their driving id, in its order.
+     * @param callable $keep Takes one row, returns bool.
+     * @return array
+     */
+    private function keep_in_time(array $rows, callable $keep): array {
+        $kept = [];
+        foreach ($rows as $id => $row) {
+            if ($this->sweepdeadline > 0 && $id !== array_key_first($rows) && time() > $this->sweepdeadline) {
+                $this->stoppedat = (int) $id - 1;
+                break;
+            }
+            if ($keep($row)) {
+                $kept[$id] = $row;
+            }
+        }
+        return $kept;
+    }
+
+    /**
+     * Drop the ledger rows of teams their students have left.
+     *
+     * The repair of a team row goes to the team, whose fan-out does not reach
+     * somebody who left it, so these rows would be found again on every pass.
+     * An answered one is history ({@see team_cycles}); an open one belongs to
+     * {@see self::sweep_team_drift()}.
+     *
+     * @param array $rows Probe rows keyed by ledger id where they carry `isteam`; others pass.
+     * @return array
+     */
+    private static function without_left_teams(array $rows): array {
+        $ids = array_keys(array_filter($rows, static fn($r): bool => (int) ($r->isteam ?? 0) === 1));
+        return $ids ? array_diff_key($rows, self::drifted_team_rows($ids)) : $rows;
     }
 
     /**
@@ -599,12 +656,19 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * Matched on `teamgroupid` rather than `userid`, because the ledger stores
      * one row per member while the source stores one row per group.
      *
+     * A team is asked for only while the writer has a row to write for one of
+     * its members ({@see submission_ledger::teams_awaiting_rows()}), or a team
+     * that cannot change would be repaired on every pass. The probe leaves out
+     * first, in SQL, the teams that can be told by timestamps alone
+     * ({@see self::team_awaits_rows_sql()}).
+     *
      * @param array $processable Course ids in scope.
      * @param int $batch Window size.
      * @param string $key Cursor key.
      * @return int Rows dispatched for repair.
      */
     private function sweep_missing_team_rows(array $processable, int $batch, string $key): int {
+        [$awaitsql, $awaitparams] = self::team_awaits_rows_sql();
         $acted = $this->walk(
             $key,
             $batch,
@@ -612,7 +676,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
             // Driven from the kept rows' primary keys, as in sweep_missing_rows().
             $this->tracked_submissions($processable, true, $this->repair_probe(
                 "SELECT s.id AS subid, cm.id AS cmid, cm.course AS courseid,
-                        s.userid, s.groupid, s.attemptnumber
+                        s.userid, s.groupid, s.attemptnumber, s.timemodified
                    FROM {assign_submission} s
                    JOIN {course_modules} cm ON cm.instance = s.assignment AND cm.module = :assignmodule
               LEFT JOIN {block_feedback_tracker_sub} l
@@ -621,12 +685,55 @@ class reconcile_ledger extends \core\task\scheduled_task {
                     AND l.attemptnumber = s.attemptnumber
                   WHERE s.id " . self::WINDOW_TOKEN . "
                     AND l.id IS NULL
+                    AND $awaitsql
                ORDER BY s.id ASC",
-                ['assignmodule' => $this->assign_module_id()]
+                $awaitparams + ['assignmodule' => $this->assign_module_id()],
+                null,
+                submission_ledger::teams_awaiting_rows(...)
             ))
         );
         $this->flush_repairs($key);
         return $acted;
+    }
+
+    /**
+     * SQL that is true when a member of a team submission's group may get a ledger row.
+     *
+     * An active participant counts, unless they came with another team's
+     * answer that is at or after this hand-in and the activity has said nothing
+     * since: the writer leaves that member alone ({@see team_cycles}). It may
+     * keep a team the writer will do nothing for (a team of teachers, a mark
+     * core only restamped, grade type "None"). A
+     * member's open row of another team is {@see self::sweep_team_drift()}'s. The default team, group 0, is always kept: its
+     * members are those in no team, or in several, which no membership row says.
+     *
+     * @return array [sql, params] over {assign_submission} `s` and {course_modules} `cm`.
+     */
+    private static function team_awaits_rows_sql(): array {
+        [$activesql, $params] = self::active_participant_sql('gm.userid', 'cm.course', self::enrolment_now());
+        $sql = "(s.groupid = 0 OR EXISTS (
+                    SELECT 1
+                      FROM {groups_members} gm
+                     WHERE gm.groupid = s.groupid
+                       AND $activesql
+                       AND NOT EXISTS (
+                           SELECT 1
+                             FROM {block_feedback_tracker_sub} x
+                        LEFT JOIN {assign_grades} g
+                               ON g.assignment = s.assignment
+                              AND g.userid = x.userid
+                              AND g.attemptnumber = x.attemptnumber
+                              AND g.grade >= 0
+                            WHERE x.cmid = cm.id
+                              AND x.userid = gm.userid
+                              AND x.attemptnumber = s.attemptnumber
+                              AND x.timegraded >= s.timemodified
+                              AND (g.timemodified <= x.timegraded
+                                   OR g.timemodified <= x.timemarked
+                                   OR (g.id IS NULL AND x.closedsource = :awaitgradebook))
+                       )
+                ))";
+        return [$sql, $params + ['awaitgradebook' => gradebook_response::SOURCE_GRADEBOOK]];
     }
 
     /**
@@ -675,7 +782,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
                                OR (a.grade <> 0 AND (g.grade IS NULL OR g.grade < 0))))
                     )
                ORDER BY l.id ASC",
-                ['modname' => 'assign']
+                ['modname' => 'assign'],
+                static fn(\stdClass $row): bool => self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
@@ -718,7 +826,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
             $this->ledger_window("AND l.iscurrent = 1 AND l.courseid $csql", $cparams, $batch),
             $this->repair_probe(
                 "SELECT l.id AS subid, l.cmid, l.courseid, l.userid, l.groupid,
-                        l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam
+                        l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam,
+                        l.islatest, COALESCE(si.latest, st.latest) AS livelatest
                    FROM {block_feedback_tracker_sub} l
                    JOIN {course_modules} cm ON cm.id = l.cmid
                    JOIN {modules} m ON m.id = cm.module AND m.name = :modname
@@ -739,7 +848,10 @@ class reconcile_ledger extends \core\task\scheduled_task {
                     AND (l.islatest <> COALESCE(si.latest, st.latest)
                          OR l.submissionstatus <> COALESCE(si.status, st.status, :statusnew))
                ORDER BY l.id ASC",
-                ['modname' => 'assign', 'statusnew' => submission_status::NEW]
+                ['modname' => 'assign', 'statusnew' => submission_status::NEW],
+                // The writer keeps the latest flag in step on the rows it leaves, not their status.
+                static fn(\stdClass $row): bool => (int) $row->islatest !== (int) $row->livelatest
+                    || self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
@@ -819,7 +931,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
                 [$isql, $iparams] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'd');
                 $DB->delete_records_select('block_feedback_tracker_sub', "id $isql", $iparams);
                 foreach ($tuples as [$courseid, $groupid]) {
-                    dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_SUBMISSION);
+                    dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_BULK);
                 }
                 return count($rows);
             }
@@ -835,6 +947,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * the final grade value changes. Both leave a response in {grade_grades}
      * that no signal announces.
      *
+     * What counts as a response is what {@see gradebook_response} counts:
+     * written feedback without a grade does, and grade type "None" never does.
      * A hidden grade has not reached the student, so visibility is part of the
      * predicate. Core's `hidden` is 1 for hidden, and a larger value is a
      * hidden-until instant that stops hiding once it passes.
@@ -849,7 +963,8 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * @return int Rows dispatched for repair.
      */
     private function sweep_gradebook_closures(array $processable, int $batch, string $key): int {
-        global $DB;
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/grade/constants.php');
         [$csql, $cparams] = $DB->get_in_or_equal($processable, SQL_PARAMS_NAMED, 'c');
         $now = time();
         $acted = $this->walk(
@@ -859,7 +974,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
              * user per item with no attempt dimension, so without this a single
              * gradebook response would close every unmarked attempt of that
              * user and be counted once per attempt in the graded window. The
-             * observer does the same through latest_attempt_number(). */
+             * observer does the same through submission_ledger::latest_attempt_number(). */
             $this->ledger_window(
                 "AND l.timeclosed IS NULL
                  AND l.iscurrent = 1
@@ -871,7 +986,9 @@ class reconcile_ledger extends \core\task\scheduled_task {
             ),
             $this->repair_probe(
                 "SELECT l.id, l.cmid, l.courseid, l.userid, l.attemptnumber, l.groupid,
-                        l.teamgroupid, a.teamsubmission AS isteam
+                        l.teamgroupid, l.timesubmitted, l.timecreated, l.iteminstance,
+                        a.teamsubmission AS isteam, gg.finalgrade,
+                        CASE WHEN gg.finalgrade IS NULL THEN gg.feedback ELSE NULL END AS feedback
                    FROM {block_feedback_tracker_sub} l
                    JOIN {assign} a ON a.id = l.iteminstance
                    JOIN {grade_items} gi
@@ -882,20 +999,153 @@ class reconcile_ledger extends \core\task\scheduled_task {
                    JOIN {grade_grades} gg ON gg.itemid = gi.id AND gg.userid = l.userid
                   WHERE l.id " . self::WINDOW_TOKEN . "
                     AND gg.overridden > l.timesubmitted
-                    AND gg.finalgrade IS NOT NULL
+                    AND gi.gradetype <> :typenone
+                    AND (gg.finalgrade IS NOT NULL OR gg.feedback IS NOT NULL)
                     AND (gg.hidden = 0 OR (gg.hidden > 1 AND gg.hidden <= :nowgrade))
                     AND (gi.hidden = 0 OR (gi.hidden > 1 AND gi.hidden <= :nowitem))
                ORDER BY l.id ASC",
                 [
                     'itemtype' => 'mod',
                     'itemmodule' => 'assign',
+                    'typenone' => GRADE_TYPE_NONE,
                     'nowgrade' => $now,
                     'nowitem' => $now,
-                ]
+                ],
+                static fn(\stdClass $row): bool => gradebook_response::holds_response($row->finalgrade, $row->feedback)
+                    && self::gradebook_answers($row)
+                    && self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
         return $acted;
+    }
+
+    /**
+     * Whether the writer would write a probed ledger row.
+     *
+     * A row of the student's team that another team's answer came after is left as it stands ({@see team_cycles}).
+     *
+     * @param \stdClass $row A probe row with isteam, cmid, userid, attemptnumber and teamgroupid.
+     * @return bool
+     */
+    private static function writer_agrees(\stdClass $row): bool {
+        return (int) $row->isteam !== 1 || submission_ledger::awaits_write($row);
+    }
+
+    /**
+     * Whether the writer would take the gradebook grade of a probed row for its answer.
+     *
+     * @param \stdClass $row A probe row of {@see self::sweep_gradebook_closures()}.
+     * @return bool
+     */
+    private static function gradebook_answers(\stdClass $row): bool {
+        if ((int) $row->isteam !== 1) {
+            return true;
+        }
+        $respondedat = gradebook_response::for_assign_user((int) $row->iteminstance, (int) $row->userid)['respondedat'];
+        return $respondedat !== null && !team_cycles::gradebook_is_for_another_team(
+            (int) $row->cmid,
+            (int) $row->userid,
+            (int) $row->teamgroupid,
+            (int) $row->timesubmitted,
+            (int) $row->timecreated,
+            (int) $respondedat
+        );
+    }
+
+    /**
+     * Open team rows whose user is no longer in that team.
+     *
+     * The membership events move them as they happen; this finds a group moved
+     * in or out of the activity's grouping, or turned non-participating, which
+     * raises no membership event. The user's team is worked out as
+     * {@see submission_ledger} does, from two reads per window.
+     *
+     * @param array $processable Course ids in scope.
+     * @param int $batch Window size.
+     * @param string $key Cursor key.
+     * @return int Rows whose user was queued.
+     */
+    private function sweep_team_drift(array $processable, int $batch, string $key): int {
+        global $DB;
+        [$csql, $cparams] = $DB->get_in_or_equal($processable, SQL_PARAMS_NAMED, 'c');
+        $users = [];
+        $acted = $this->walk(
+            $key,
+            $batch,
+            $this->ledger_window(
+                "AND l.iscurrent = 1 AND l.islatest = 1 AND l.timegraded IS NULL
+                 AND l.timemarked IS NULL AND l.timedismissed IS NULL AND l.courseid $csql",
+                $cparams,
+                $batch
+            ),
+            function (array $window) use (&$users): int {
+                $drifted = self::drifted_team_rows(array_keys($window));
+                foreach ($drifted as $row) {
+                    $users[(int) $row->courseid][(int) $row->userid] = (int) $row->userid;
+                }
+                return count($drifted);
+            }
+        );
+        foreach ($users as $courseid => $userids) {
+            foreach (array_chunk($userids, self::REPAIR_CHUNK) as $chunk) {
+                reattribute_users::queue_users($courseid, $chunk);
+            }
+        }
+        return $acted;
+    }
+
+    /**
+     * The rows of one window whose stored team is not their user's team now.
+     *
+     * @param int[] $ids Ledger row ids.
+     * @return array Rows with id, courseid and userid.
+     */
+    private static function drifted_team_rows(array $ids): array {
+        global $DB;
+        [$insql, $params] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'w');
+        $rows = $DB->get_records_sql(
+            "SELECT l.id, l.courseid, l.userid, l.teamgroupid, a.teamsubmissiongroupingid AS groupingid,
+                    a.preventsubmissionnotingroup AS grouponly
+               FROM {block_feedback_tracker_sub} l
+               JOIN {course_modules} cm ON cm.id = l.cmid
+               JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+               JOIN {assign} a ON a.id = cm.instance AND a.teamsubmission = 1
+              WHERE l.id $insql",
+            $params + ['modname' => 'assign']
+        );
+        if (!$rows) {
+            return [];
+        }
+
+        [$usql, $uparams] = $DB->get_in_or_equal(array_unique(array_column($rows, 'userid')), SQL_PARAMS_NAMED, 'u');
+        [$gsql, $gparams] = $DB->get_in_or_equal(array_unique(array_column($rows, 'groupingid')), SQL_PARAMS_NAMED, 'g');
+        $rs = $DB->get_recordset_sql(
+            "SELECT gm.userid, g.courseid, g.id AS groupid, gg.groupingid
+               FROM {groups_members} gm
+               JOIN {groups} g ON g.id = gm.groupid AND g.participation = 1
+          LEFT JOIN {groupings_groups} gg ON gg.groupid = g.id AND gg.groupingid $gsql
+              WHERE gm.userid $usql",
+            $uparams + $gparams
+        );
+        $groups = [];
+        foreach ($rs as $r) {
+            $who = (int) $r->courseid . ':' . (int) $r->userid;
+            // Grouping 0 stands for an activity that uses every group of the course.
+            $groups[$who . ':0'][(int) $r->groupid] = true;
+            if ($r->groupingid !== null) {
+                $groups[$who . ':' . (int) $r->groupingid][(int) $r->groupid] = true;
+            }
+        }
+        $rs->close();
+
+        return array_filter($rows, static function (\stdClass $row) use ($groups): bool {
+            $mine = $groups[(int) $row->courseid . ':' . (int) $row->userid . ':' . (int) $row->groupingid] ?? [];
+            if (count($mine) === 1) {
+                return (int) $row->teamgroupid !== array_key_first($mine);
+            }
+            return !empty($row->grouponly) || (int) $row->teamgroupid !== 0;
+        });
     }
 
     /**
@@ -934,7 +1184,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
              * it, whose departed students would keep counting in their pending
              * totals. A course that fills its batch sheds the rest on the next
              * pass. */
-            if ($visited >= self::COURSES_PER_TICK || time() > $this->sweepdeadline) {
+            if (time() > $this->sweepdeadline) {
                 break;
             }
             $visited++;
@@ -984,7 +1234,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
         [$isql, $iparams] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'd');
         $DB->delete_records_select('block_feedback_tracker_sub', "id $isql", $iparams);
         foreach (array_keys($groupids) as $groupid) {
-            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_SUBMISSION);
+            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_BULK);
         }
         return count($rows);
     }
