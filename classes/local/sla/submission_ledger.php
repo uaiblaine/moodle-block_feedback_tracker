@@ -452,11 +452,11 @@ class submission_ledger {
             }
         }
 
-        /* An agreed grade core calculated from the marks of an earlier hand-in is
-         * no mark for this one, whatever its value and its date. */
-        $calculated = ($existing === null || $existing->timemarked === null)
-            && self::is_agreed_from_old_marks($assign, $grade, $timesubmitted);
-        if ($calculated) {
+        /* A grade row nobody signed is no mark by its date, whatever its value: core
+         * calculated it from the marks of an earlier hand-in, or only created it. */
+        $unsigned = ($existing === null || $existing->timemarked === null)
+            && self::is_unsigned($grade, $timesubmitted);
+        if ($unsigned) {
             $grade = clone $grade;
             $grade->timemodified = $timesubmitted;
         } else if ($existing !== null && $grade !== null && grading_state::is_answered_by_its_state($assign, $grade, $existing)) {
@@ -482,11 +482,12 @@ class submission_ledger {
          * of an allocation. Saving is not enough for a grade core calculated: it
          * saves such a grade by itself. Without a numeric grade there is nothing
          * to calculate, and an unsigned save is that of an imported comment. */
-        $stoodat = $movedonat ?? ($calculated && $isgradable ? null : $savedat);
+        $stoodat = $movedonat ?? ($unsigned && $isgradable ? null : $savedat);
         $stands = $stoodat !== null
             && $state['hasmark']
             && !$state['markbelongs']
-            && ($existing === null || (self::$leftopen[(int) $existing->id] ?? null) !== $workflowstate);
+            && ($existing === null || $workflowstate === null
+                || (self::$leftopen[(int) $existing->id] ?? null) !== $workflowstate);
         if ($stands) {
             $grade = clone $grade;
             $grade->timemodified = max((int) $grade->timemodified, $stoodat);
@@ -897,27 +898,26 @@ class submission_ledger {
     }
 
     /**
-     * Whether a grade dated after the hand-in is one core calculated from the marks of an earlier hand-in.
+     * Whether a grade row dated after the hand-in has no grader, and no marker's mark for the hand-in behind it.
      *
-     * Core calculates and saves it again when the order of the markers, the
-     * method or an optional marker changes, and in bulk from the activity
-     * settings. It signs such a grade with no grader, as it does the empty row
-     * it creates when somebody opens the grading form. Without marking workflow
-     * it calculates none and an empty row keeps its date, so there an unsigned
-     * row with a later date is an answer: a comment imported with the offline
-     * grading worksheet.
+     * Core leaves the grader out of two rows that answer nothing. One is an
+     * agreed grade: it calculates and saves it again when the order of the
+     * markers, the method or an optional marker changes, and in bulk from the
+     * activity settings. The other is the empty row it creates when somebody
+     * opens the grading form, dated by the student's last save, which may come
+     * after the hand-in the clock started at. The offline grading worksheet
+     * leaves the grader out of the comments it imports too: those are told by
+     * the event of their save.
      *
      * The reconciler's sweep of grades makes the same test in SQL.
      *
-     * @param \stdClass $assign The {assign} row; only `markingworkflow` is read.
      * @param \stdClass|null $grade The {assign_grades} row, or null.
      * @param int $timesubmitted The hand-in.
      * @return bool
      */
-    private static function is_agreed_from_old_marks(\stdClass $assign, ?\stdClass $grade, int $timesubmitted): bool {
+    private static function is_unsigned(?\stdClass $grade, int $timesubmitted): bool {
         global $DB;
         return $grade !== null
-            && !empty($assign->markingworkflow)
             && (int) $grade->timemodified > $timesubmitted
             && (int) $grade->grader === grading_state::NO_GRADER
             && !$DB->record_exists_select(

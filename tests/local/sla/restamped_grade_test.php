@@ -709,20 +709,33 @@ final class restamped_grade_test extends \advanced_testcase {
     }
 
     /**
-     * Without marking workflow the date of an unsigned row answers with its event lost too.
+     * Core dates the empty row it creates by the student's last save, which may come after the hand-in the clock started
+     * at. A teacher who only opened the grading form has not answered, with marking workflow or without.
      *
+     * @param array $settings
      * @return void
      */
-    public function test_an_unsigned_row_answers_by_its_date_without_marking_workflow(): void {
+    #[DataProvider('worksheet_activities')]
+    public function test_opening_work_edited_since_its_hand_in_answers_nothing(array $settings): void {
         global $DB;
-        $this->build(['grade' => 0, 'markingworkflow' => 0, 'markingallocation' => 0]);
-        $this->activity()->get_user_grade((int) $this->student->id, true);
+        $this->build($settings + ['grade' => 0]);
         $this->write();
-        $DB->set_field('assign_grades', 'timemodified', time(), ['userid' => $this->student->id]);
+        $this->hand_in_again();
+        $this->assertLessThan($this->handin, (int) $this->row()->timesubmitted, 'Precondition: one hand-in, edited later.');
 
-        $this->assertSame(1, $this->repairs());
-        $this->assertNotNull($this->row()->timegraded);
+        $this->activity()->get_user_grade((int) $this->student->id, true);
+
+        $this->assertSame(
+            $this->handin,
+            (int) $DB->get_field('assign_grades', 'timemodified', ['userid' => $this->student->id]),
+            'Precondition: core dated the empty row by the edit.'
+        );
+        $this->write();
+        $this->assertNull($this->row()->timegraded);
         $this->assertSame(0, $this->repairs());
+
+        $this->mark_in_form($this->teachers[0], 0.0, 'inmarking', 'Read');
+        $this->assertNotNull($this->row()->timegraded, 'Control: a comment answers.');
     }
 
     /**

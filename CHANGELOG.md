@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Work whose earlier mark is older than the plugin's first record of it keeps its *Graded - resubmitted* label and its
   line of progress when Moodle gives that mark a new date.
 - A grade typed into the gradebook for such work counts at once instead of at the next reconciliation.
+- On an activity without a numeric grade, a teacher who only opened the grading form of work edited after its hand-in was
+  recorded as having answered it. A saved comment answers it, imported with the offline worksheet too.
 - Records closed this way before this version stay as they are. Response times of work answered from now on may be longer,
   because they run until the work is marked.
 - Under anonymous marking Moodle does not report a saved grade. A mark kept as it was then ends the wait when the work

@@ -831,14 +831,15 @@ history of overrides and extensions.
   (`submission_graded`) or moved the work past its marking (`workflow_state_updated` to `inreview`
   or later). Not an answer: an allocation, one marker's own mark (manual method; under maximum and
   average core makes a new agreed grade at the first new mark, which answers), an agreed grade
-  calculated from the marks of the earlier hand-in, whatever its value (`is_agreed_from_old_marks()`,
+  calculated from the marks of the earlier hand-in, whatever its value (`is_unsigned()`,
   repeated in SQL by the divergence sweep), and a save that moves the state back or to `inmarking`.
   A new caller of the writer passes `$savedat` or `$movedonat` only for a fact core reported about
   that student. They differ on a calculated grade: core saves one by itself, so saving it says
   nothing, while moving the work past its marking (a release above all) answers with it.
-- **A grade row with no grader (-1) is not always core's own.** The offline worksheet imports comments
-  without signing them, the only answer an activity with grade type None may get. So the unsigned
-  test applies under marking workflow only, and a reported save of an ungraded activity counts there too.
+- **A grade row with no grader (-1) says nothing by its date**, with marking workflow or without: core
+  calculated it, or created it empty when somebody opened the form, dated by the student's last save.
+  The offline worksheet also imports comments unsigned, the only answer an activity with grade type
+  None may get: there the save core reports counts, and one whose event was lost keeps waiting.
 - **An old mark somebody stands by answers when they do**, not at the date of the grade row: at the
   state event that row may still carry the date of an allocation made days before. The form may save
   no grade at all then (grade type None, comment untouched): `is_answered_by_its_state()` keeps that
@@ -851,7 +852,8 @@ history of overrides and extensions.
   anonymous marking it is empty and `submission_graded` never fires. `team_cycles` still reads it for
   work handed in *before* the old team's answer, where a new mark opens a cycle, by value and
   grader; with no history, the recorded answer stands and nothing opens.
-- **Without marking workflow the date decides**, event or not: core moves it only on a save there.
+- **Without marking workflow the date of a signed row decides**, event or not: core moves it only on a
+  save there.
   A null `markvalue` means no earlier mark is known, and the date decides too. Known limit: under
   anonymous marking, a mark kept as it was with no change of state stays waiting until a later state.
 - **A reader asks the ledger whether a hand-in was answered** (`timemarked`), never the grade's

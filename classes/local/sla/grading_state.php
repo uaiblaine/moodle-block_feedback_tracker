@@ -67,7 +67,7 @@ final class grading_state {
     /** The value of a grade row without a numeric mark. Mirrors ASSIGN_GRADE_NOT_SET. */
     public const NO_MARK = -1;
 
-    /** The grader of a grade row nobody signed: one core calculated, or the empty row it creates. */
+    /** The grader of a grade row nobody signed: one core calculated, the empty row it creates, or an imported comment. */
     public const NO_GRADER = -1;
 
     /** Core grading status: a real mark exists. Mirrors ASSIGN_GRADING_STATUS_GRADED. */

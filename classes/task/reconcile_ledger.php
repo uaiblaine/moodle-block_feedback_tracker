@@ -751,9 +751,9 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * That includes its grade type "None" branch (`a.grade = 0`), where the
      * grade value is never read: core stores -1 on such a grading, so a value
      * test would select every marked row of the activity on every pass. A grade
-     * nobody signed answers, under marking workflow, only with a marker's mark
-     * for the hand-in. Two kinds of row the date of the mark says nothing about
-     * are left out in PHP, by the writer's own tests ({@see self::is_settled()}).
+     * nobody signed answers only with a marker's mark for the hand-in. Two kinds
+     * of row the date of the mark says nothing about are left out in PHP, by the
+     * writer's own tests ({@see self::is_settled()}).
      *
      * @param array $processable Course ids in scope.
      * @param int $batch Window size.
@@ -787,7 +787,6 @@ class reconcile_ledger extends \core\task\scheduled_task {
                           AND g.timemodified > l.timesubmitted
                           AND (a.grade = 0 OR (g.grade IS NOT NULL AND g.grade >= 0))
                           AND (g.grader <> :nograder
-                               OR a.markingworkflow = 0
                                OR EXISTS (SELECT 1
                                             FROM {assign_mark} k
                                            WHERE k.gradeid = g.id
