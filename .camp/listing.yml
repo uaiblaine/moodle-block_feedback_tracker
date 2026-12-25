@@ -20,9 +20,9 @@ description: |
     optional peer context with no names, and an optional score simulator.
 
   Only submitted work counts, and only in courses where the block was added. One branch per Moodle version: 4.5, 5.1, 5.2 and
-  5.3 (this one is 4.5, PHP 8.1 or later); no other plugin (it reads `mod_assign` and the gradebook). It keeps eleven tables
-  of its own: the measurement cycles of submissions and their marker slots hold the student's and
-  the marker's user ids, deleted with the course, the activity or the account, and optionally by
+  5.3 (this one is 4.5, PHP 8.1 or later); no other plugin (it reads `mod_assign` and the gradebook). It keeps ten tables
+  of its own: the measurement cycles of submissions hold the student's and the marker's user ids,
+  deleted with the course, the activity or the account, and optionally by
   age; the course and site summaries, trends, queue and backfill cursor hold no user; the calendar
   days, hours, pause windows and the 90-day recompute log record the administrator who edited
   them. Two user preferences remember collapsed panels. Everything is covered by the Privacy API.

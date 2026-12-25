@@ -78,7 +78,7 @@ mounted stacks.
 
 | Command | What it does |
 |---------|--------------|
-| `mdl grunt m502 blocks/feedback_tracker` | Rebuild `amd/build/**/*.min.js` from `amd/src/`. Core's `amd` task is `eslint:amd` + `rollup`, so this lints the JS on the way. Required before committing JS. |
+| `mdl grunt m405 blocks/feedback_tracker` | Rebuild `amd/build/**/*.min.js` from `amd/src/`. Core's `amd` task is `eslint:amd` + `rollup`, so this lints the JS on the way. Required before committing JS. |
 | `mdl ci moodle-block_feedback_tracker --only grunt` | The CI JS/CSS gate itself: `grunt --max-lint-warnings 0` (ESLint + Stylelint). |
 | `xmllint --noout --schema ~/dev/moodle-502/public/lib/xmldb/xmldb.xsd db/install.xml` | Validate the XMLDB schema. Core libs sit under `public/` on the 5.x split layout. |
 
@@ -90,7 +90,7 @@ the plugin and phpcs would otherwise scan the result. Reproduce the whole
 pipeline locally with `mdl ci moodle-block_feedback_tracker` before pushing
 — see *Debugging CI failures* for this plugin's invocations.
 
-PHPUnit runs as `mdl phpunit m502 block_feedback_tracker`. Its `phpunit.xml`
+PHPUnit runs as `mdl phpunit m405 block_feedback_tracker`. Its `phpunit.xml`
 is generated at the **stack checkout root** (`$CFG->root`, above `public/`),
 never `public/phpunit.xml`; `mdl phpunit-init <stack>` regenerates it, which
 is required after the mounted plugin set changes.
@@ -817,7 +817,8 @@ history of overrides and extensions.
   it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
   statements per row, so it runs through `keep_in_time()`, which stops inside the window.
 - **`assign_grades.timemodified` does not say when a mark was given.** Core restamps it on a
-  release, a workflow change and a marker allocated in quick grading (not by the batch operation). For work handed in *before* the old
+  release, a workflow change and a marker allocated in the grading form or in quick grading
+  (not by the batch operation). For work handed in *before* the old
   team's answer the grade history decides whether a grader gave a new mark, by value and
   grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
   grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
@@ -1515,7 +1516,7 @@ a mount-time loader) without `TypeError: finally is not a function`.
 
 Every new `amd/src/**/*.js` file must have its `amd/build/**/*.min.js`
 counterpart committed in the same PR. Build with
-`mdl grunt m502 blocks/feedback_tracker`.
+`mdl grunt m405 blocks/feedback_tracker`.
 
 `amd/build/**` is **tracked** in git (not gitignored) — Moodle serves the
 compiled bundle, not `amd/src`. When resolving a cherry-pick conflict,
@@ -1528,7 +1529,7 @@ amd/build/...` is a valid way to restore it.
 - The stacks serve `amd/build/*.min.js`, not `amd/src`, even with
   `cachejs = false`: Moodle reads `amd/src` only when the `.map` beside the build
   is missing. An edit is therefore live only after
-  `mdl grunt m502 blocks/feedback_tracker`, and a mutation test that skips the
+  `mdl grunt m405 blocks/feedback_tracker`, and a mutation test that skips the
   rebuild silently tests the old build.
 - Visit `/blocks/feedback_tracker/pages/spike_react.php` as site admin
   (e.g. http://localhost:8501/…) for a quick smoke test of the Preact
@@ -1621,9 +1622,9 @@ README's requirements line diverge the same way**: each branch names its own
   mdl ci moodle-block_feedback_tracker --only grunt          # ESLint + Stylelint
   mdl ci moodle-block_feedback_tracker                       # full static + PHPUnit
   mdl ci moodle-block_feedback_tracker --behat               # add the Behat leg
-  mdl phpunit m502 block_feedback_tracker                    # this plugin's testsuite
-  mdl behat m502 @block_feedback_tracker                     # this plugin's scenarios
-  mdl grunt m502 blocks/feedback_tracker                     # rebuild amd/build
+  mdl phpunit m405 block_feedback_tracker                    # this plugin's testsuite
+  mdl behat m405 @block_feedback_tracker                     # this plugin's scenarios
+  mdl grunt m405 blocks/feedback_tracker                     # rebuild amd/build
   ```
 
 - `mdl ci` defaults to the 5.1 leg (`--branch MOODLE_501_STABLE --php 8.3
