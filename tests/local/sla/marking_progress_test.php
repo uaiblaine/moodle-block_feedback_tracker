@@ -266,6 +266,44 @@ final class marking_progress_test extends \advanced_testcase {
     }
 
     /**
+     * Marks given before the current hand-in are not progress on it, and the
+     * agreed grade they made does not answer it: 0 of 2 again, then one mark at a time.
+     *
+     * @return void
+     */
+    public function test_marks_of_an_earlier_hand_in_do_not_count(): void {
+        $env = $this->build_environment('manual');
+        $this->mark($env, $env->markers[0], 60);
+        $this->mark($env, $env->markers[1], 80);
+        $grade = $env->assign->get_user_grade((int) $env->student->id, false);
+        $grade->grade = 70;
+        $grade->grader = (int) $env->markers[0]->id;
+        $env->assign->update_grade($grade);
+        $this->assertSame(marking_progress::WAIT_NONE, $this->progress($env)['wait'], 'Control: answered.');
+
+        $this->hand_in_again($env);
+
+        $p = $this->progress($env);
+        $this->assertSame(1, (int) $this->row($env)->cycle, 'Control: the new hand-in has a cycle of its own.');
+        $this->assertSame([marking_progress::MARK_NONE, marking_progress::MARK_NONE], array_column($p['slots'], 'state'));
+        $this->assertSame([0, 2], [$p['completed'], $p['expected']]);
+        $this->assertSame(marking_progress::WAIT_MARKERS, $p['wait']);
+
+        $this->mark($env, $env->markers[0], 65);
+        $p = $this->progress($env);
+        $this->assertSame([1, 2], [$p['completed'], $p['expected']]);
+        $this->assertSame(marking_progress::WAIT_MARKERS, $p['wait']);
+
+        $this->mark($env, $env->markers[1], 85);
+        $this->assertSame(marking_progress::WAIT_AGREED, $this->progress($env)['wait'], 'The old agreed grade is not theirs.');
+
+        $grade = $env->assign->get_user_grade((int) $env->student->id, false);
+        $grade->grade = 75;
+        $env->assign->update_grade($grade);
+        $this->assertSame(marking_progress::WAIT_NONE, $this->progress($env)['wait']);
+    }
+
+    /**
      * A single-marker activity, an activity without marker allocation, and a
      * row with no student, get no entry.
      *
@@ -282,8 +320,8 @@ final class marking_progress_test extends \advanced_testcase {
             'markingallocation' => 1,
             'markercount' => 1,
         ]);
-        $singlerow = (object) ['id' => -1, 'iteminstance' => $single->id, 'userid' => $env->student->id, 'attemptnumber' => 0];
-        $teamrow = (object) ['id' => -2, 'iteminstance' => $multirow->iteminstance, 'userid' => 0, 'attemptnumber' => 0];
+        $singlerow = (object) (['id' => -1, 'iteminstance' => $single->id] + (array) $multirow);
+        $teamrow = (object) (['id' => -2, 'userid' => 0] + (array) $multirow);
 
         $out = marking_progress::for_rows([$multirow, $singlerow, $teamrow]);
         $this->assertSame([(int) $multirow->id], array_keys($out), 'Control: the multi-marking row has its entry.');
@@ -371,6 +409,25 @@ final class marking_progress_test extends \advanced_testcase {
      */
     private function grade(\stdClass $env): \stdClass {
         return $env->assign->get_user_grade((int) $env->student->id, false);
+    }
+
+    /**
+     * Move everything done so far two days into the past, then hand the work
+     * in again within the same attempt, a day ago. The ledger is built again
+     * from those instants by its own writer.
+     *
+     * @param \stdClass $env
+     * @return void
+     */
+    private function hand_in_again(\stdClass $env): void {
+        global $DB;
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $DB->set_field('assign_grades', 'timemodified', time() - 2 * DAYSECS, $where);
+        $DB->set_field('assign_mark', 'timemodified', time() - 2 * DAYSECS, $where);
+        submission_ledger::delete_for_cm((int) $env->cm->id);
+        submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
+        $DB->set_field('assign_submission', 'timemodified', time() - DAYSECS, $where);
+        submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
     }
 
     /**

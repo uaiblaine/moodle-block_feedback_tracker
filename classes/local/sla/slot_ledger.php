@@ -130,7 +130,8 @@ final class slot_ledger {
             return 0;
         }
         $rows = $DB->get_records_sql(
-            "SELECT l.id, cm.instance AS iteminstance, l.userid, l.attemptnumber, l.courseid, l.cmid
+            "SELECT l.id, cm.instance AS iteminstance, l.userid, l.attemptnumber, l.courseid, l.cmid,
+                    l.cycle, l.timesubmitted, l.timemarked
                FROM {block_feedback_tracker_sub} l
                JOIN {course_modules} cm ON cm.id = l.cmid
                JOIN {modules} m ON m.id = cm.module AND m.name = :modname

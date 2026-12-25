@@ -238,6 +238,163 @@ final class get_grader_priority_list_pending_for_me_test extends \advanced_testc
     }
 
     /**
+     * Work handed in again after its grade waits for the allocated marker once
+     * more, until that marker grades it again. The activity keeps the clock
+     * running until the release, so only the grade itself takes the row off.
+     *
+     * @return void
+     */
+    public function test_work_handed_in_again_returns_to_its_marker(): void {
+        $env = $this->build_environment(1);
+        [$a, $b] = $env->teachers;
+        $this->allocate($env, $env->student, [$a]);
+        $this->save_grade($env, $env->student, $a, 60.0);
+        $this->assertFalse($this->listed($env, $a), 'Control: a graded hand-in waits for no marker.');
+
+        $this->hand_in_again($env);
+        $this->assertSame(1, (int) $this->row($env)->cycle, 'Control: the ledger opened a cycle for the new hand-in.');
+        $this->assertNull($this->row($env)->timegraded, 'Control: the new hand-in is waiting.');
+        $this->assertTrue($this->listed($env, $a), 'The old grade does not answer the new hand-in.');
+        $this->assertFalse($this->listed($env, $b), 'The student is still allocated to somebody else.');
+
+        $this->allocate($env, $env->student, [$b]);
+        $this->assertTrue($this->listed($env, $b), 'A new marker has it to mark.');
+        $this->assertFalse($this->listed($env, $a), 'It is no longer the first marker\'s.');
+
+        $this->save_grade($env, $env->student, $b, 70.0);
+        $this->assertSame(1, (int) $this->row($env)->cycle);
+        $this->assertNull($this->row($env)->timegraded, 'Control: the row is still open, waiting for the release.');
+        $this->assertFalse($this->listed($env, $b));
+    }
+
+    /**
+     * An attempt already graded when the plugin first recorded it has no
+     * earlier cycle to say so; its grade is still older than the hand-in. A
+     * grade of the same second is not an answer, as in core's needs-grading count.
+     *
+     * @return void
+     */
+    public function test_a_mark_older_than_the_first_recorded_hand_in_is_no_answer(): void {
+        global $DB;
+        $env = $this->build_environment(1);
+        $a = $env->teachers[0];
+        $this->allocate($env, $env->student, [$a]);
+        $this->save_grade($env, $env->student, $a, 60.0);
+        submission_ledger::delete_for_cm((int) $env->cm->id);
+        $handin = $this->hand_in_again($env, false);
+
+        $this->assertSame(0, (int) $this->row($env)->cycle, 'Control: the ledger knows no earlier cycle.');
+        $this->assertTrue($this->listed($env, $a));
+
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $DB->set_field('assign_grades', 'timemodified', $handin, $where);
+        $this->assertTrue($this->listed($env, $a), 'A grade of the same second leaves it waiting.');
+        $DB->set_field('assign_grades', 'timemodified', $handin + 1, $where);
+        $this->assertFalse($this->listed($env, $a), 'Control: a later grade answers it.');
+    }
+
+    /**
+     * Under anonymous marking core reports no grading until the identities are
+     * revealed, so the ledger learns of a first grade hours later, and the
+     * marker's list does not wait for it. On work handed in again only the
+     * ledger tells a new grade from the old one with a new date, which quick
+     * grading gives it as it saves another marker.
+     *
+     * @return void
+     */
+    public function test_marks_core_does_not_report(): void {
+        global $DB;
+        $env = $this->build_environment(1);
+        $DB->set_field('assign', 'blindmarking', 1, ['id' => $env->assign->get_instance()->id]);
+        $env->assign = new \assign(\context_module::instance($env->cm->id), $env->cm, $env->course);
+        [$a, $b] = $env->teachers;
+        $this->allocate($env, $env->student, [$a]);
+        $this->assertSame(1, $this->run_as($a)['returned'], 'Control: listed until it is graded.');
+
+        $this->save_grade($env, $env->student, $a, 60.0);
+        $this->assertNull($this->row($env)->timemarked, 'Control: the ledger has not heard of the grade.');
+        $this->assertSame(0, $this->run_as($a)['returned']);
+
+        $handin = $this->hand_in_again($env);
+        $env->assign->update_grade($env->assign->get_user_grade((int) $env->student->id, false));
+        $this->allocate($env, $env->student, [$b]);
+        $this->assertGreaterThan(
+            $handin,
+            (int) $DB->get_field('assign_grades', 'timemodified', ['assignment' => $env->assign->get_instance()->id]),
+            'Control: core gave the old grade a new date.'
+        );
+        $this->assertSame(1, (int) $this->row($env)->cycle);
+        $this->assertNull($this->row($env)->timemarked, 'Control: and told nobody.');
+        $this->assertSame(1, $this->run_as($b)['returned']);
+        $this->assertSame(0, $this->run_as($a)['returned']);
+    }
+
+    /**
+     * On a multi-marking activity every marker has the new hand-in to mark
+     * again, whatever they completed on the earlier one, and each drops it by
+     * completing it again.
+     *
+     * @return void
+     */
+    public function test_multi_marking_work_handed_in_again_returns_to_every_marker(): void {
+        global $DB;
+        $env = $this->build_environment(2);
+        [$a, $b, $c] = $env->teachers;
+        $this->allocate($env, $env->student, [$a, $b]);
+        $this->mark($env, $a, 60);
+        $this->mark($env, $b, 80);
+        $this->save_grade($env, $env->student, $c, 70.0);
+        $this->assertSame([false, false, false], $this->listed_for($env, $env->student, [$a, $b, $c]), 'Control: answered.');
+
+        $handin = $this->hand_in_again($env);
+        $this->assertNull($this->row($env)->timegraded, 'Control: the new hand-in is waiting.');
+        $this->assertSame([true, true, false], $this->listed_for($env, $env->student, [$a, $b, $c]));
+
+        // A new date on the old agreed grade, as core gives it without a word under anonymous marking.
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $DB->set_field('assign_grades', 'timemodified', time(), $where);
+        $this->assertSame([true, true, false], $this->listed_for($env, $env->student, [$a, $b, $c]));
+
+        $this->mark($env, $a, 65);
+        $grade = $DB->get_record('assign_grades', $where, '*', MUST_EXIST);
+        $this->assertEquals(70, $grade->grade, 'Control: the agreed grade is still the old one.');
+        $this->assertSame([false, true, false], $this->listed_for($env, $env->student, [$a, $b, $c]));
+
+        // A mark of the same second as the hand-in is for it, as the slot sweep of the reconciler reads it.
+        $mark = ['gradeid' => $grade->id, 'marker' => $a->id];
+        $DB->set_field('assign_mark', 'timemodified', $handin, $mark);
+        $this->assertSame([false, true, false], $this->listed_for($env, $env->student, [$a, $b, $c]));
+        $DB->set_field('assign_mark', 'timemodified', $handin - 1, $mark);
+        $this->assertSame([true, true, false], $this->listed_for($env, $env->student, [$a, $b, $c]));
+    }
+
+    /**
+     * A grade the ledger has not heard of yet ends the wait on the first
+     * hand-in for the course views too, unless it is of the same second.
+     *
+     * @return void
+     */
+    public function test_an_agreed_grade_the_ledger_has_not_heard_of(): void {
+        global $DB;
+        $env = $this->build_environment(2);
+        [$a, $b] = $env->teachers;
+        $this->allocate($env, $env->student, [$a, $b]);
+        $this->mark($env, $a, 60);
+        $this->assertSame([false, true], $this->listed_for($env, $env->student, [$a, $b]));
+
+        // Written straight to the table: the grade event would also tell the ledger.
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $handin = (int) $this->row($env)->timesubmitted;
+        $DB->set_field('assign_grades', 'grade', 65, $where);
+        $DB->set_field('assign_grades', 'timemodified', $handin + 1, $where);
+        $this->assertNull($this->row($env)->timemarked, 'Control: the ledger has not heard of it.');
+        $this->assertSame([false, false], $this->listed_for($env, $env->student, [$a, $b]));
+
+        $DB->set_field('assign_grades', 'timemodified', $handin, $where);
+        $this->assertSame([false, true], $this->listed_for($env, $env->student, [$a, $b]));
+    }
+
+    /**
      * The SQL rule agrees with marking_progress::for_rows() across the states
      * a row can be in: listed for V exactly when the entry has no slot, or V
      * holds a slot whose state is not complete and no agreed grade exists.
@@ -261,22 +418,7 @@ final class get_grader_priority_list_pending_for_me_test extends \advanced_testc
 
         $seen = [];
         foreach ($students as $label => $student) {
-            $row = $this->row($env, $student);
-            $progress = marking_progress::for_rows([$row])[(int) $row->id];
-            foreach ([$a, $b, $c, $d] as $teacher) {
-                $expected = empty($progress['slots']);
-                foreach ($progress['slots'] as $slot) {
-                    if (
-                        $slot['marker'] === (int) $teacher->id
-                        && $slot['state'] !== marking_progress::MARK_COMPLETE
-                        && $progress['wait'] !== marking_progress::WAIT_NONE
-                    ) {
-                        $expected = true;
-                    }
-                }
-                $seen[$label][] = $expected;
-                $this->assertSame($expected, $this->listed($env, $teacher, $student), "$label, teacher {$teacher->id}.");
-            }
+            $seen[$label] = $this->listed_for($env, $student, [$a, $b, $c, $d]);
         }
         $this->assertSame([
             'marking' => [false, true, false, false],
@@ -400,6 +542,61 @@ final class get_grader_priority_list_pending_for_me_test extends \advanced_testc
         $grade->grade = $value;
         $grade->grader = (int) $teacher->id;
         $this->assertTrue($env->assign->update_grade($grade));
+    }
+
+    /**
+     * Move everything done so far two days into the past, then hand the work
+     * in again within the same attempt, a day ago. The ledger is built again
+     * from those instants by its own writer.
+     *
+     * @param \stdClass $env
+     * @param bool $recorded Whether the ledger saw the earlier hand-in and its grade.
+     * @return int When the work was handed in again.
+     */
+    private function hand_in_again(\stdClass $env, bool $recorded = true): int {
+        global $DB;
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $DB->set_field('assign_grades', 'timemodified', time() - 2 * DAYSECS, $where);
+        $DB->set_field('assign_mark', 'timemodified', time() - 2 * DAYSECS, $where);
+        if ($recorded) {
+            submission_ledger::delete_for_cm((int) $env->cm->id);
+            submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
+        }
+        $handin = time() - DAYSECS;
+        $DB->set_field('assign_submission', 'timemodified', $handin, $where + ['userid' => $env->student->id]);
+        submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
+        return $handin;
+    }
+
+    /**
+     * Whether a student's row is on each teacher's list, checked against the
+     * progress entry: it is there when the entry has no slot, or the teacher
+     * holds a slot whose state is not complete and no agreed grade exists.
+     *
+     * @param \stdClass $env A multi-marking activity.
+     * @param \stdClass $student
+     * @param array $teachers
+     * @return array One bool per teacher.
+     */
+    private function listed_for(\stdClass $env, \stdClass $student, array $teachers): array {
+        $row = $this->row($env, $student);
+        $progress = marking_progress::for_rows([$row])[(int) $row->id];
+        $out = [];
+        foreach ($teachers as $i => $teacher) {
+            $expected = empty($progress['slots']);
+            foreach ($progress['slots'] as $slot) {
+                if (
+                    $slot['marker'] === (int) $teacher->id
+                    && $slot['state'] !== marking_progress::MARK_COMPLETE
+                    && $progress['wait'] !== marking_progress::WAIT_NONE
+                ) {
+                    $expected = true;
+                }
+            }
+            $out[$i] = $this->listed($env, $teacher, $student);
+            $this->assertSame($expected, $out[$i], "The list and the progress entry disagree on teacher $i.");
+        }
+        return $out;
     }
 
     /**

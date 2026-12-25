@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The corrections and improvements of the Moodle 5.3 branch since its last release, for this version of Moodle: students
 stay anonymous under anonymous marking, activities closed to a teacher stay closed in the lists, and the class figures,
-the calendar and the nightly retention do what they say (version `2026042026`).
+the calendar and the nightly retention do what they say (version `2026042027`).
 
 Releases are named with four numbers from now on: this one follows `v5.2-r4`.
 
@@ -75,6 +75,14 @@ Releases are named with four numbers from now on: this one follows `v5.2-r4`.
 - The Portuguese texts use one word for each person (estudante, avaliador) and no developer English.
 
 ### Fixed
+- **Work handed in again returns to its marker's "Grade now" list.** On an activity with marker allocation, a student who
+  handed in again within the same attempt, after the grade, was on nobody's list: the allocated marker's because the attempt
+  already had a grade, the other teachers' because the student has a marker. An old grade no longer takes new work off the
+  list. With several markers, the work returns to each of them. Under the manual method each keeps it until their own mark is
+  complete again; under maximum or average the assignment makes a new final grade at the first new mark, which answers it.
+- The course report and the drill-down show the progress of work handed in again ("0 of 2 markers") instead of no line.
+- Under the manual method, the teacher who confirms the grade of work handed in again is no longer timed from the marks of the
+  earlier hand-in. When no marker marked it again, their turnaround is left empty.
 - **"Last 30 days" figures no longer freeze when a class has nothing pending.** A course and group's summary was
   recomputed only when something happened in it, so a finished class kept its last score, medians, compliance and
   place in the peer comparison for ever. A class whose graded work has all left the window goes back to "no data". The
