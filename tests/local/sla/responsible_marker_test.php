@@ -109,6 +109,8 @@ final class responsible_marker_test extends \advanced_testcase {
         $this->mark($env, $second, 80);
         $gradeid = (int) $this->grade($env)->id;
         $last = time() - self::WEEK;
+        // Handed in before both marks.
+        $DB->set_field('assign_submission', 'timemodified', $last - 3 * DAYSECS, ['userid' => $env->student->id]);
         $DB->set_field('assign_mark', 'timemodified', $last - 2 * DAYSECS, ['gradeid' => $gradeid, 'marker' => $first->id]);
         $DB->set_field('assign_mark', 'timemodified', $last, ['gradeid' => $gradeid, 'marker' => $second->id]);
         $this->seed_calendar();
@@ -141,6 +143,63 @@ final class responsible_marker_test extends \advanced_testcase {
         $this->assertSame(submission_ledger::ATTRIB_CONFIRMER, $after->allocattrib);
         $this->assertSame((int) $confirmer->id, (int) $after->allocmarkerid);
         $this->assertSame($last, (int) $after->timeallocmarker);
+    }
+
+    /**
+     * Manual method, work handed in again and confirmed without any marker
+     * marking it again: the marks are of the earlier hand-in, so nothing says
+     * when the confirmer became responsible for this one.
+     *
+     * @return void
+     */
+    public function test_manual_confirmer_is_not_timed_from_an_earlier_hand_ins_marks(): void {
+        $env = $this->build_environment('manual');
+        [$first, $second] = $env->markers;
+        $this->mark($env, $first, 60);
+        $this->mark($env, $second, 80);
+        $this->save_grade($env, $first, 70.0);
+        $this->hand_in_again($env);
+        $this->assertNull($this->row($env)->timegraded, 'Control: the new hand-in is waiting.');
+
+        $confirmer = $this->create_marker($env);
+        $this->save_grade($env, $confirmer, 75.0);
+
+        $row = $this->row($env);
+        $this->assertSame(1, (int) $row->cycle);
+        $this->assertNotNull($row->timegraded, 'Control: the final grade closed the cycle.');
+        $this->assertSame(submission_ledger::ATTRIB_CONFIRMER, $row->allocattrib);
+        $this->assertSame((int) $confirmer->id, (int) $row->allocmarkerid);
+        $this->assertNull($row->timeallocmarker);
+        $this->assertNull($row->allochours);
+    }
+
+    /**
+     * Maximum method, work handed in again and marked again by one marker only:
+     * core makes the agreed grade of every completed mark, the earlier hand-in's
+     * included, so the marker of the highest one is still the responsible one.
+     *
+     * @return void
+     */
+    public function test_maximum_reads_the_marks_core_reads(): void {
+        $env = $this->build_environment('maximum');
+        [$first, $second] = $env->markers;
+        $this->mark($env, $first, 60);
+        $this->mark($env, $second, 80);
+        $this->hand_in_again($env);
+        $this->assertNull($this->row($env)->timegraded, 'Control: the new hand-in is waiting.');
+
+        $this->mark($env, $first, 65);
+
+        $this->assertEquals(
+            80,
+            $env->assign->get_user_grade((int) $env->student->id, false)->grade,
+            'Control: core counted the mark of the earlier hand-in.'
+        );
+        $row = $this->row($env);
+        $this->assertSame(1, (int) $row->cycle);
+        $this->assertNotNull($row->timegraded, 'Control: the new agreed grade closed the cycle.');
+        $this->assertSame(submission_ledger::ATTRIB_MAXMARK, $row->allocattrib);
+        $this->assertSame((int) $second->id, (int) $row->allocmarkerid);
     }
 
     /**
@@ -632,6 +691,25 @@ final class responsible_marker_test extends \advanced_testcase {
      */
     private function grade(\stdClass $env): \stdClass {
         return $env->assign->get_user_grade((int) $env->student->id, false);
+    }
+
+    /**
+     * Move everything done so far two days into the past, then hand the work
+     * in again within the same attempt, a day ago. The ledger is built again
+     * from those instants by its own writer.
+     *
+     * @param \stdClass $env
+     * @return void
+     */
+    private function hand_in_again(\stdClass $env): void {
+        global $DB;
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $DB->set_field('assign_grades', 'timemodified', time() - 2 * DAYSECS, $where);
+        $DB->set_field('assign_mark', 'timemodified', time() - 2 * DAYSECS, $where);
+        submission_ledger::delete_for_cm((int) $env->cm->id);
+        submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
+        $DB->set_field('assign_submission', 'timemodified', time() - DAYSECS, $where);
+        submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
     }
 
     /**

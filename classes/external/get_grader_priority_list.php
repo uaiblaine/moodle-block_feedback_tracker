@@ -47,8 +47,8 @@ use block_feedback_tracker\local\sla\group_access;
  * Authorisation and scope are get_dashboard's, from {@see \block_feedback_tracker\local\sla\dashboard_scope}.
  *
  * On an activity that uses marker allocation, a submission with allocated
- * markers is listed only for them, each until their own mark is complete and
- * while no agreed grade exists; an unallocated one stays listed for every
+ * markers is listed only for them, each until their own mark for this hand-in
+ * is complete and while it has no agreed grade; an unallocated one stays listed for every
  * teacher, as the coordinator's queue
  * ({@see \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql()}).
  * The course views (pending report, drill-down) keep listing every pending
@@ -145,12 +145,7 @@ class get_grader_priority_list extends external_api {
         }
         /* Marker allocation: only the viewer's own queue, decided in the SQL so
          * the LIMIT below takes the top N of it rather than of every row. */
-        [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql(
-            $userid,
-            'sub.iteminstance',
-            'sub.userid',
-            'sub.attemptnumber'
-        );
+        [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql($userid, 'sub');
         $where .= ' AND ' . $pendsql;
         $sqlparams += $pendparams;
         $usedays = \block_feedback_tracker\local\sla\bucket::use_day_thresholds();

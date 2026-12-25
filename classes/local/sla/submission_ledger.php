@@ -1116,8 +1116,10 @@ class submission_ledger {
      *   because a later feedback-only save overwrites it. Their responsibility
      *   began when the last counted mark was saved: the latest
      *   `{assign_mark}.timemodified` among the allocated markers' rows, the
-     *   rows {@see \assign::get_marks()} counts. A grader of 0 or less (a
-     *   restore maps an unknown grader to 0) falls back to position 1.
+     *   rows {@see \assign::get_marks()} counts. A mark from before the
+     *   hand-in was for an earlier one and says nothing about when this one
+     *   became theirs. A grader of 0 or less (a restore maps an unknown grader
+     *   to 0) falls back to position 1.
      * - `maximum`: the marker of the highest mark among the allocated markers'
      *   rows that hold a mark; the slots arrive in position order and only a
      *   strictly higher mark replaces the best, so a tie goes to the lower
@@ -1154,7 +1156,7 @@ class submission_ledger {
                     foreach ($slots as $slot) {
                         $mark = $marks[$slot['marker']] ?? null;
                         $done = $mark !== null ? (int) $mark->timemodified : 0;
-                        if ($done > 0 && ($start === null || $done > $start)) {
+                        if ($done > 0 && $done >= (int) $cycle->timesubmitted && ($start === null || $done > $start)) {
                             $start = $done;
                         }
                     }
@@ -1220,7 +1222,8 @@ class submission_ledger {
      *
      * The slots come from {@see marking_progress::for_rows()}, the one reading
      * of core's multi-marking state; marks are the grade row's {assign_mark}
-     * rows keyed by marker.
+     * rows keyed by marker. A mark counts whatever hand-in it was for, as it
+     * does when core makes the agreed grade.
      *
      * @param \stdClass $assign The {assign} row.
      * @param int $subid Ledger row id of the cycle.
@@ -1243,6 +1246,9 @@ class submission_ledger {
             'iteminstance' => (int) $assign->id,
             'userid' => $userid,
             'attemptnumber' => $attemptnumber,
+            'cycle' => 0,
+            'timesubmitted' => 0,
+            'timemarked' => null,
         ]]);
         $slots = $progress[$subid]['slots'] ?? [];
 
