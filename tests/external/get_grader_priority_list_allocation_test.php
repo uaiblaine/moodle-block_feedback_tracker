@@ -105,6 +105,116 @@ final class get_grader_priority_list_allocation_test extends \advanced_testcase 
     }
 
     /**
+     * Work handed in again after its grade waits for the allocated marker once
+     * more, until that marker grades it again.
+     *
+     * @return void
+     */
+    public function test_work_handed_in_again_returns_to_its_marker(): void {
+        $env = $this->build_environment(true);
+        [$a, $b] = $env->teachers;
+        $this->allocate($env, $env->student, $a);
+        $this->grade($env, $env->student, $a);
+        $this->assertFalse($this->listed($env, $a), 'Control: a graded hand-in waits for nobody.');
+
+        $this->hand_in_again($env);
+        $this->assertSame(1, (int) $this->row($env)->cycle, 'Control: the ledger opened a cycle for the new hand-in.');
+        $this->assertNull($this->row($env)->timegraded, 'Control: the new hand-in is waiting.');
+        $this->assertTrue($this->listed($env, $a), 'The old grade does not answer the new hand-in.');
+        $this->assertFalse($this->listed($env, $b), 'The student is still allocated to somebody else.');
+
+        $this->allocate($env, $env->student, $b);
+        $this->assertTrue($this->listed($env, $b), 'A new marker has it to mark.');
+        $this->assertFalse($this->listed($env, $a), 'It is no longer the first marker\'s.');
+
+        $this->grade($env, $env->student, $b);
+        $this->assertFalse($this->listed($env, $b));
+    }
+
+    /**
+     * With the clock stopping at release, a new grade not released yet leaves
+     * the row open, but its marker has answered the new hand-in.
+     *
+     * @return void
+     */
+    public function test_a_new_mark_awaiting_release_is_off_the_list(): void {
+        set_config('release_stops_clock', 1, 'block_feedback_tracker');
+        $env = $this->build_environment(true);
+        $a = $env->teachers[0];
+        $this->allocate($env, $env->student, $a);
+        $this->grade($env, $env->student, $a);
+        $this->hand_in_again($env);
+        $this->assertTrue($this->listed($env, $a), 'Control: the new hand-in is the marker\'s.');
+
+        $this->grade($env, $env->student, $a);
+        $this->assertSame(1, (int) $this->row($env)->cycle);
+        $this->assertNull($this->row($env)->timegraded, 'Control: the row is still open, waiting for the release.');
+        $this->assertFalse($this->listed($env, $a));
+    }
+
+    /**
+     * An attempt already graded when the plugin first recorded it has no
+     * earlier cycle to say so; its grade is still older than the hand-in. A
+     * grade of the same second is not an answer, as in core's needs-grading count.
+     *
+     * @return void
+     */
+    public function test_a_mark_older_than_the_first_recorded_hand_in_is_no_answer(): void {
+        global $DB;
+        $env = $this->build_environment(true);
+        $a = $env->teachers[0];
+        $this->allocate($env, $env->student, $a);
+        $this->grade($env, $env->student, $a);
+        submission_ledger::delete_for_cm((int) $env->cm->id);
+        $handin = $this->hand_in_again($env, false);
+
+        $this->assertSame(0, (int) $this->row($env)->cycle, 'Control: the ledger knows no earlier cycle.');
+        $this->assertTrue($this->listed($env, $a));
+
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $DB->set_field('assign_grades', 'timemodified', $handin, $where);
+        $this->assertTrue($this->listed($env, $a), 'A grade of the same second leaves it waiting.');
+        $DB->set_field('assign_grades', 'timemodified', $handin + 1, $where);
+        $this->assertFalse($this->listed($env, $a), 'Control: a later grade answers it.');
+    }
+
+    /**
+     * Under anonymous marking core reports no grading until the identities are
+     * revealed, so the ledger learns of a first grade hours later, and the
+     * marker's list does not wait for it. On work handed in again only the
+     * ledger tells a new grade from the old one with a new date, which quick
+     * grading gives it as it saves another marker.
+     *
+     * @return void
+     */
+    public function test_marks_core_does_not_report(): void {
+        global $DB;
+        $env = $this->build_environment(true);
+        $DB->set_field('assign', 'blindmarking', 1, ['id' => $env->assign->get_instance()->id]);
+        $env->assign = new \mod_assign_testable_assign(\context_module::instance($env->cm->id), $env->cm, $env->course);
+        [$a, $b] = $env->teachers;
+        $this->allocate($env, $env->student, $a);
+        $this->assertSame(1, $this->run_as($a)['returned'], 'Control: listed until it is graded.');
+
+        $this->grade($env, $env->student, $a);
+        $this->assertNull($this->row($env)->timemarked, 'Control: the ledger has not heard of the grade.');
+        $this->assertSame(0, $this->run_as($a)['returned']);
+
+        $handin = $this->hand_in_again($env);
+        $env->assign->update_grade($env->assign->get_user_grade((int) $env->student->id, false));
+        $this->allocate($env, $env->student, $b);
+        $this->assertGreaterThan(
+            $handin,
+            (int) $DB->get_field('assign_grades', 'timemodified', ['assignment' => $env->assign->get_instance()->id]),
+            'Control: core gave the old grade a new date.'
+        );
+        $this->assertSame(1, (int) $this->row($env)->cycle);
+        $this->assertNull($this->row($env)->timemarked, 'Control: and told nobody.');
+        $this->assertSame(1, $this->run_as($b)['returned']);
+        $this->assertSame(0, $this->run_as($a)['returned']);
+    }
+
+    /**
      * Control: an activity without marker allocation is listed for both teachers,
      * even when a stale allocation row exists.
      *
@@ -249,6 +359,45 @@ final class get_grader_priority_list_allocation_test extends \advanced_testcase 
         $grade->grade = 60;
         $grade->grader = (int) $marker->id;
         $env->assign->update_grade($grade);
+    }
+
+    /**
+     * Move everything done so far two days into the past, then hand the work
+     * in again within the same attempt, a day ago. The ledger is built again
+     * from those instants by its own writer.
+     *
+     * @param \stdClass $env
+     * @param bool $recorded Whether the ledger saw the earlier hand-in and its grade.
+     * @return int When the work was handed in again.
+     */
+    private function hand_in_again(\stdClass $env, bool $recorded = true): int {
+        global $DB;
+        $where = ['assignment' => $env->assign->get_instance()->id];
+        $DB->set_field('assign_grades', 'timemodified', time() - 2 * DAYSECS, $where);
+        if ($recorded) {
+            submission_ledger::delete_for_cm((int) $env->cm->id);
+            submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
+        }
+        $handin = time() - DAYSECS;
+        $DB->set_field('assign_submission', 'timemodified', $handin, $where + ['userid' => $env->student->id]);
+        submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, (int) $env->student->id, 0);
+        return $handin;
+    }
+
+    /**
+     * The first student's current ledger row.
+     *
+     * @param \stdClass $env
+     * @return \stdClass
+     */
+    private function row(\stdClass $env): \stdClass {
+        global $DB;
+        return $DB->get_record(
+            'block_feedback_tracker_sub',
+            ['cmid' => $env->cm->id, 'userid' => $env->student->id, 'iscurrent' => 1],
+            '*',
+            MUST_EXIST
+        );
     }
 
     /**
