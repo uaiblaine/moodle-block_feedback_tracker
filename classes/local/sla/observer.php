@@ -104,6 +104,10 @@ class observer {
     /**
      * Submission graded. Upserts the ledger and queues an adhoc rollup task.
      *
+     * Core fires it when somebody saves the student's grade, never for an
+     * allocation or for one marker's own mark, so it tells the ledger that the
+     * mark stands even when its value did not change.
+     *
      * @param \core\event\base $event
      * @return void
      */
@@ -126,7 +130,7 @@ class observer {
         $grade = $DB->get_record(
             'assign_grades',
             ['id' => $gradeid],
-            'userid, attemptnumber'
+            'userid, attemptnumber, timemodified'
         );
         if (!$grade) {
             return;
@@ -134,7 +138,9 @@ class observer {
         $subid = submission_ledger::upsert_for_cm_user_attempt(
             $cmid,
             (int) $grade->userid,
-            (int) $grade->attemptnumber
+            (int) $grade->attemptnumber,
+            null,
+            (int) $grade->timemodified
         );
         if ($subid === null) {
             return;
@@ -186,7 +192,8 @@ class observer {
         if (is_object($other)) {
             $other = (array) $other;
         }
-        $released = (string) ($other['newstate'] ?? '') === grading_state::WORKFLOW_RELEASED;
+        $newstate = (string) ($other['newstate'] ?? '');
+        $released = $newstate === grading_state::WORKFLOW_RELEASED;
         $when = (int) ($event->timecreated ?: time());
 
         // The event names no attempt: {assign_user_flags} is per student.
@@ -194,11 +201,17 @@ class observer {
         if ($attempt === null) {
             return;
         }
+        if (grading_state::is_before_marking($newstate)) {
+            submission_ledger::take_back_batch_save($cmid, $userid, $attempt);
+        }
         submission_ledger::upsert_for_cm_user_attempt(
             $cmid,
             $userid,
             $attempt,
-            $released ? $when : null
+            $released ? $when : null,
+            null,
+            // Under anonymous marking this event is all core reports of a mark that stands.
+            grading_state::is_past_marking($newstate) ? $when : null
         );
 
         if ($released) {
@@ -479,7 +492,7 @@ class observer {
 
         /* The early exit: skip when the activity owns this cycle, because it
          * is already answered (earliest wins) or {assign_grades} carries a
-         * mark that postdates the hand-in. Core writes {assign_grades}, pushes
+         * mark given after the hand-in. Core writes {assign_grades}, pushes
          * to the gradebook (firing this event) and only then triggers
          * submission_graded, so on a first grading the ledger row is still
          * open here; testing timeclosed alone would re-derive every ordinary
@@ -493,26 +506,27 @@ class observer {
             'block_feedback_tracker_sub',
             'cmid = :cmid AND userid = :userid AND attemptnumber = :attempt AND iscurrent = 1',
             ['cmid' => $cmid, 'userid' => $userid, 'attempt' => $attempt],
-            'id, iteminstance, timesubmitted, timeclosed',
+            'id, iteminstance, timesubmitted, timemarked, timeclosed, markvalue, markmax',
             IGNORE_MULTIPLE
         );
         if ($row && $row->timeclosed !== null) {
             return;
         }
         if ($row) {
-            $activitymark = (int) $DB->get_field_sql(
-                "SELECT MAX(g.timemodified)
-                   FROM {assign_grades} g
-                  WHERE g.assignment = :assignid
-                    AND g.userid = :userid
-                    AND g.attemptnumber = :attempt",
-                [
-                    'assignid' => (int) $row->iteminstance,
-                    'userid' => $userid,
-                    'attempt' => $attempt,
-                ]
+            $grade = $DB->get_record(
+                'assign_grades',
+                ['assignment' => (int) $row->iteminstance, 'userid' => $userid, 'attemptnumber' => $attempt],
+                'id, grade, timemodified'
             );
-            if ($activitymark > (int) $row->timesubmitted) {
+            if (
+                $grade
+                && (int) $grade->timemodified > (int) $row->timesubmitted
+                && ($row->markvalue === null || !grading_state::is_restamped(
+                    $DB->get_record('assign', ['id' => $row->iteminstance], 'id, markingworkflow, grade', MUST_EXIST),
+                    $grade,
+                    $row
+                ))
+            ) {
                 return;
             }
         }

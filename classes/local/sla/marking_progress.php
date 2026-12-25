@@ -103,7 +103,7 @@ final class marking_progress {
      * - `wait`: one of the WAIT_* constants.
      *
      * @param array $rows Ledger rows; each needs id, iteminstance (the assign id), userid, attemptnumber,
-     *                    cycle, timesubmitted and timemarked. A timesubmitted of 0 reads the marks as core
+     *                    timesubmitted, timemarked and markvalue. A timesubmitted of 0 reads the marks as core
      *                    does, whatever hand-in they were for.
      * @return array Ledger row id => progress entry, for multi-marking rows only.
      */
@@ -246,7 +246,7 @@ final class marking_progress {
                                         AND {$prefix}y.attemptnumber = $row.attemptnumber
                                         AND {$prefix}y.grade >= 0
                                         AND ($row.timemarked IS NOT NULL
-                                             OR ($row.cycle = 0 AND {$prefix}y.timemodified > $row.timesubmitted)))))";
+                                             OR ($row.markvalue IS NULL AND {$prefix}y.timemodified > $row.timesubmitted)))))";
         return [$sql, [$prefix . 'slot' => $viewerid, $prefix . 'mark' => $viewerid]];
     }
 
@@ -435,9 +435,9 @@ final class marking_progress {
      * enough: core moves it, with the mark untouched, when a marker is
      * allocated, when another marker saves a mark and when the workflow state
      * changes, so on work handed in again the earlier mark would pass for a new
-     * one. On the attempt's first cycle no earlier mark was recorded, and there
-     * the date is read too, because core reports no grading made under
-     * anonymous marking and the ledger learns of it hours later.
+     * one. Where the ledger knows of no earlier mark the date is read too,
+     * because core reports no grading made under anonymous marking and the
+     * ledger learns of it hours later.
      *
      * @param \stdClass $row The ledger row.
      * @param \stdClass|null $grade The attempt's grade row, null when none exists yet.
@@ -448,7 +448,7 @@ final class marking_progress {
             return false;
         }
         return $row->timemarked !== null
-            || ((int) $row->cycle === 0 && (int) $grade->timemodified > (int) $row->timesubmitted);
+            || ($row->markvalue === null && (int) $grade->timemodified > (int) $row->timesubmitted);
     }
 
     /**

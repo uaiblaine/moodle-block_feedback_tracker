@@ -52,7 +52,7 @@ final class process_memos_test extends \basic_testcase {
         dashboard_scope::class => ['coursememo'],
         group_access::class => ['memo', 'unnamedmemo'],
         group_resolver::class => ['memo'],
-        submission_ledger::class => ['hasallocationtable', 'skipsubmittermemo'],
+        submission_ledger::class => ['hasallocationtable', 'leftopen', 'skipsubmittermemo', 'stoodby'],
         business_hours_lookup::class => ['memo'],
         day_rule_resolver::class => ['memo'],
         pause_lookup::class => ['memo'],
