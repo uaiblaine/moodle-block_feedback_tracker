@@ -256,7 +256,6 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 :where(.block-feedback-tracker) .bft-retry-btn:focus-visible {
     background: #9a3412;
     border-color: #9a3412;
-    outline: none;
 }
 
 /* The busy state keeps a readable pair of its own instead of fading the
@@ -283,7 +282,6 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 :where(.block-feedback-tracker) .bft-retry-reload:hover,
 :where(.block-feedback-tracker) .bft-retry-reload:focus-visible {
     color: #7c2d12;
-    outline: none;
 }
 
 .block_feedback_tracker .bft-card-list {
@@ -527,7 +525,14 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 .block_feedback_tracker .bft-loadmore:hover,
 .block_feedback_tracker .bft-loadmore:focus-visible {
     background: var(--bft-surface-dim);
-    outline: none;
+}
+
+.block_feedback_tracker .bft-loadmore:focus-visible,
+.block_feedback_tracker .bft-breakdown-toggle:focus-visible,
+.block_feedback_tracker .bft-retry-btn:focus-visible,
+.block_feedback_tracker .bft-retry-reload:focus-visible {
+    outline: 2px solid var(--bft-brand);
+    outline-offset: 2px;
 }
 
 .block_feedback_tracker .bft-loadmore:disabled {
@@ -555,7 +560,11 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 :where(.block-feedback-tracker) .bft-refresh:focus-visible {
     color: var(--bft-text);
     background: var(--bft-surface-dim);
-    outline: none;
+}
+
+:where(.block-feedback-tracker) .bft-refresh:focus-visible {
+    outline: 2px solid var(--bft-brand);
+    outline-offset: 2px;
 }
 
 :where(.block-feedback-tracker) .bft-refresh:disabled,
@@ -695,7 +704,6 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 .block_feedback_tracker .bft-breakdown-toggle:hover,
 .block_feedback_tracker .bft-breakdown-toggle:focus {
     color: var(--bft-text);
-    outline: none;
 }
 
 .block_feedback_tracker .bft-breakdown-table {
@@ -835,11 +843,12 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 }
 
 /* Visible keyboard-focus indicator for every interactive control on the
- * dashboard (sort buttons, links, collapse/expand, CTAs). Outline-based so
- * it never shifts layout, and specific enough to override the per-control
- * `outline: none` rules that only signalled focus with a colour change. */
+ * dashboard and the pending-grading report (sort buttons, links,
+ * collapse/expand, CTAs). Outline-based so it never shifts layout. */
 :where(.block-feedback-tracker) .bft-dashboard a:focus-visible,
-:where(.block-feedback-tracker) .bft-dashboard button:focus-visible {
+:where(.block-feedback-tracker) .bft-dashboard button:focus-visible,
+:where(.block-feedback-tracker) .bft-report a:focus-visible,
+:where(.block-feedback-tracker) .bft-report button:focus-visible {
     outline: 2px solid var(--bft-brand);
     outline-offset: 2px;
     border-radius: 4px;
@@ -930,19 +939,53 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
     color: var(--bft-text);
 }
 
-:where(.block-feedback-tracker) .bft-report-row {
-    cursor: pointer;
-}
-
 :where(.block-feedback-tracker) .bft-report-row:hover,
-:where(.block-feedback-tracker) .bft-report-row:focus,
 :where(.block-feedback-tracker) .bft-report-row:focus-within {
     background: var(--bft-surface-alt);
-    outline: none;
 }
 
-:where(.block-feedback-tracker) .bft-report-row:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--bft-brand);
+/* A page loading over the previous rows: a thin line along the table's top
+ * edge, drawn over it so that nothing moves. */
+:where(.block-feedback-tracker) .bft-report-body {
+    position: relative;
+}
+
+:where(.block-feedback-tracker) .bft-report-progress {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    height: 3px;
+    overflow: hidden;
+    background: var(--bft-border-soft);
+}
+
+:where(.block-feedback-tracker) .bft-report-progress::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 40%;
+    background: var(--bft-brand);
+    animation: bft-report-progress 1.2s ease-in-out infinite;
+}
+
+@keyframes bft-report-progress {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(250%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :where(.block-feedback-tracker) .bft-report-progress::after {
+        width: 100%;
+        animation: none;
+    }
 }
 
 :where(.block-feedback-tracker) .bft-pagination {
@@ -977,9 +1020,18 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 
 /* ------------------------------------------------------------------------
  * Narrow viewports: report tables reflow into cards.
+ *
+ * Up to tablet width, because the report's eight columns do not fit there. A
+ * scrolling wrapper would clip the popovers its rows open.
  * ------------------------------------------------------------------------ */
 
-@media (max-width: 640px) {
+/* A table's sort lists: shown only by the card layouts, which clip the
+ * headers. The report and the dashboard switch at different widths. */
+:where(.block-feedback-tracker) .bft-card-sort {
+    display: none;
+}
+
+@media (max-width: 880px) {
     /* Report tables (pending / graded / drafts) reflow into stacked cards,
      * mirroring the dashboard courses table. The native <table> keeps its
      * semantics: the column headers stay in the accessibility tree (clipped,
@@ -1009,6 +1061,16 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
         clip: rect(0 0 0 0);
         white-space: nowrap;
         border: 0;
+    }
+    /* The clipped headers' buttons leave the tab order; the header cell is
+     * named by its own aria-label, and .bft-card-sort sorts instead. */
+    :where(.block-feedback-tracker) .bft-report-table thead .bft-th-sortable-btn {
+        visibility: hidden;
+    }
+    :where(.block-feedback-tracker) .bft-report-controls .bft-card-sort {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 0.75rem;
     }
     :where(.block-feedback-tracker) .bft-report-row {
         display: block;
@@ -2231,7 +2293,8 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
     color: var(--bft-text-muted);
     letter-spacing: var(--bft-ls-eyebrow);
     text-transform: uppercase;
-    margin-bottom: 0.625rem;
+    line-height: inherit;
+    margin: 0 0 0.625rem;
 }
 
 /* ---------------------- Responsiveness hero (full) ---------------------- */
@@ -3138,6 +3201,17 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
         white-space: nowrap;
         border: 0;
     }
+    /* As in the report's cards: the clipped buttons leave the tab order and
+     * the sort lists take their place. */
+    :where(.block-feedback-tracker) .bft-courses-table thead .bft-th-sortable-btn {
+        visibility: hidden;
+    }
+    :where(.block-feedback-tracker) .bft-courses-table-wrap .bft-card-sort {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 0.75rem;
+        margin-bottom: 0.75rem;
+    }
     :where(.block-feedback-tracker) .bft-courses-row {
         display: block;
         margin-bottom: 0.75rem;
@@ -3170,6 +3244,11 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
         justify-content: flex-start;
         border-top: 0;
         font-size: var(--bft-fs-title, 0.9375rem);
+    }
+    /* The wide table takes the line height off for the chart; here the row holds
+     * its caption too, and is as tall as the others without a chart. */
+    :where(.block-feedback-tracker) .bft-courses-spark {
+        line-height: inherit;
     }
     :where(.block-feedback-tracker) .bft-courses-spark .bft-sparkline {
         max-width: 160px;
@@ -3558,7 +3637,7 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 
 :where(.block-feedback-tracker) .bft-acaday-legend-item {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 0.3rem;
     font-size: var(--bft-fs-meta);
     color: var(--bft-text-muted);
@@ -3574,6 +3653,7 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
 :where(.block-feedback-tracker) .bft-acaday-grid {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     gap: 6px;
 }
 
@@ -3583,6 +3663,24 @@ body[data-bs-theme="dark"] :where(.block-feedback-tracker),
     height: 26px;
     border-radius: 6px;
     background: var(--bft-surface-dim);
+}
+
+/* Height says the result again for a reader who cannot tell the colours
+ * apart: the longer the wait, the taller the square. */
+:where(.block-feedback-tracker) .bft-acaday-cell.bft-acaday-ongoal {
+    height: 10px;
+}
+
+:where(.block-feedback-tracker) .bft-acaday-cell.bft-acaday-good {
+    height: 18px;
+}
+
+:where(.block-feedback-tracker) .bft-acaday-swatch.bft-acaday-ongoal {
+    height: 4px;
+}
+
+:where(.block-feedback-tracker) .bft-acaday-swatch.bft-acaday-good {
+    height: 8px;
 }
 
 :where(.block-feedback-tracker) .bft-acaday-ongoal {

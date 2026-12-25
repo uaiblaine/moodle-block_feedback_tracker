@@ -252,4 +252,136 @@ final class js_php_lockstep_test extends \advanced_testcase {
         $shipped = array_merge(bootstrap::i18n_bundle(), bootstrap::dashboard_i18n());
         $this->assertSame([], array_values(array_diff($keys, array_keys($shipped))));
     }
+
+    /**
+     * The one builder of grade links names an anonymous student by the field
+     * and the parameter the server side uses: the row's `blindid`, which
+     * pages/open_grader.php and core's grader both read under that name. A
+     * link that fell back to the row's user id (0 there) would be dead.
+     *
+     * @return void
+     */
+    public function test_the_grade_link_carries_the_participant_number(): void {
+        $js = $this->amd_source('lib/grader.js');
+        $this->assertMatchesRegularExpression('/const blindid = Number\(row && row\.blindid\)/', $js);
+        $this->assertMatchesRegularExpression(
+            "/blindid > 0\s*\?\s*'&blindid=' \+ encodeURIComponent\(String\(blindid\)\)\s*:\s*'&userid='/",
+            $js
+        );
+        $this->assertStringContainsString('(blindid <= 0 && userid <= 0)', $js);
+
+        $page = (string) file_get_contents(__DIR__ . '/../../pages/open_grader.php');
+        $this->assertStringContainsString("optional_param('blindid', 0, PARAM_INT)", $page);
+        $row = \block_feedback_tracker\external\get_pending_submissions::row_structure();
+        $this->assertArrayHasKey('blindid', $row->keys);
+        $list = \block_feedback_tracker\external\get_grader_priority_list::execute_returns();
+        $this->assertArrayHasKey('blindid', $list->keys['submissions']->content->keys);
+    }
+
+    /**
+     * A grade link that needs the gate posts the session key to
+     * pages/open_grader.php: its address names the activity and the student
+     * only, and every surface that draws one uses the component that posts.
+     *
+     * @return void
+     */
+    public function test_a_gated_grade_link_posts_the_session_key(): void {
+        $js = $this->amd_source('lib/grader.js');
+        $this->assertMatchesRegularExpression("/form\.method = 'post'/", $js);
+        $this->assertMatchesRegularExpression("/key\.name = 'sesskey'/", $js);
+        $link = $this->amd_source('components/GradeLink.js');
+        $this->assertMatchesRegularExpression('/onClick=\$\{postToGate\}\s+onAuxClick=\$\{postToGate\}/', $link);
+        $this->assertStringContainsString('if (!needsGate(row, config)) {', $link, 'A direct link is a plain one.');
+
+        $root = __DIR__ . '/../../amd/src';
+        $builders = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root)) as $file) {
+            if ($file->getExtension() === 'js' && str_contains(file_get_contents($file->getPathname()), 'graderUrl')) {
+                $builders[] = $file->getFilename();
+            }
+        }
+        sort($builders);
+        $this->assertSame(['GradeLink.js', 'grader.js'], $builders);
+    }
+
+    /**
+     * No address the plugin builds carries the session key: it would stay in
+     * the browser's history, in a copied link and in the server's log.
+     *
+     * @return void
+     */
+    public function test_no_address_carries_the_session_key(): void {
+        $pattern = '/[?&](amp;)?sesskey=|moodle_url\([^;]*sesskey/';
+        $this->assertSame(1, preg_match($pattern, "query + '&sesskey=' + key"), 'Control: a script.');
+        $this->assertSame(1, preg_match($pattern, "new moodle_url('/x', ['sesskey' => sesskey()])"), 'Control: a page.');
+
+        $root = realpath(__DIR__ . '/../..');
+        $found = [];
+        $read = 0;
+        foreach (['amd/src', 'classes', 'pages', 'templates'] as $dir) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$root/$dir")) as $file) {
+                if (!in_array($file->getExtension(), ['js', 'php', 'mustache'], true)) {
+                    continue;
+                }
+                $read++;
+                if (preg_match($pattern, file_get_contents($file->getPathname()))) {
+                    $found[] = substr($file->getPathname(), strlen($root) + 1);
+                }
+            }
+        }
+        $this->assertGreaterThan(100, $read);
+        $this->assertSame([], $found);
+    }
+
+    /**
+     * Where a table becomes cards its headers are clipped, so there, and only
+     * there, the sort lists show and the headers' buttons leave the tab order.
+     * The card layouts come from the stylesheet, so a new one is asked too.
+     *
+     * @return void
+     */
+    public function test_every_card_layout_can_be_sorted(): void {
+        $css = (string) file_get_contents(__DIR__ . '/../../styles.css');
+        preg_match_all('/^@media \(max-width: \d+px\) \{.*?^\}/ms', $css, $blocks);
+        $layouts = [];
+        foreach ($blocks[0] as $block) {
+            if (preg_match('/\.(bft-[a-z-]+) thead \{[^}]*clip: rect/', $block, $table)) {
+                $layouts[$table[1]] = $block;
+            }
+        }
+        $this->assertSame(['bft-report-table', 'bft-courses-table'], array_keys($layouts), 'Precondition: both were found.');
+        $wide = str_replace($blocks[0], '', $css);
+        $this->assertMatchesRegularExpression('/^\S+ \.bft-card-sort \{\s*display: none;/m', $wide);
+        foreach ($layouts as $table => $block) {
+            $hidden = "/\.$table thead \.bft-th-sortable-btn \{\s*visibility: hidden;/";
+            $this->assertMatchesRegularExpression($hidden, $block, $table);
+            $this->assertDoesNotMatchRegularExpression($hidden, $wide, $table);
+            $this->assertMatchesRegularExpression('/\.bft-card-sort \{\s*display: flex;/', $block, $table);
+        }
+    }
+
+    /**
+     * Both sortable tables hand the card layout's control and their headers one
+     * list of columns, name each header without its button, and ship every label.
+     *
+     * @return void
+     */
+    public function test_the_card_sort_reads_the_columns_of_the_table(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        preg_match_all('/\bi18n\.([a-z0-9_]+)/', $this->amd_source('components/CardSort.js'), $reads);
+        $this->assertCount(5, $reads[1], 'Precondition: the control\'s reads were found.');
+        $surfaces = [
+            'views/PendingReportView.js' => bootstrap::pending_report_i18n(),
+            'components/CoursesTable.js' => bootstrap::dashboard_i18n(),
+        ];
+        foreach ($surfaces as $file => $labels) {
+            $js = $this->amd_source($file);
+            $this->assertStringContainsString('<${CardSort} columns=${sortcolumns} ', $js, $file);
+            $this->assertStringContainsString('${sortcolumns.map((column) =>', $js, $file);
+            $this->assertMatchesRegularExpression('/<th scope="col"\s+aria-label=\$\{label\}/', $js, $file);
+            $shipped = array_keys(bootstrap::i18n_bundle() + $labels);
+            $this->assertSame([], array_values(array_diff($reads[1], $shipped)), $file);
+        }
+    }
 }

@@ -111,4 +111,29 @@ final class trend_service_test extends \advanced_testcase {
         ]);
         $this->assertCount(2, $rows);
     }
+
+    /**
+     * A clock-change day counts each of its answers once: the day is 25 hours
+     * long when the clocks go back and 23 when they go forward.
+     *
+     * @return void
+     */
+    public function test_a_clock_change_day_is_as_long_as_it_is(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $gen = $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker');
+        $gen->seed_default_platform_calendar();
+        set_config('timezone', 'Europe/London', 'block_feedback_tracker');
+        $tz = new \DateTimeZone('Europe/London');
+        foreach (['2026-10-25 23:30', '2026-03-30 00:30'] as $answered) {
+            $gen->create_ledger_row(['timegraded' => (new \DateTimeImmutable($answered, $tz))->getTimestamp()]);
+        }
+
+        foreach ([20261025, 20261026, 20260329, 20260330] as $ymd) {
+            trend_service::recompute_day($ymd);
+        }
+
+        $counts = $DB->get_records_menu('block_feedback_tracker_trend', null, 'day', 'day, numgraded');
+        $this->assertEquals([20260330 => 1, 20261025 => 1], array_filter($counts));
+    }
 }

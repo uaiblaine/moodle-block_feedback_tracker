@@ -561,9 +561,10 @@ class academic_time {
     private static function pause_reason_for_day(array $rule): string {
         switch ($rule['type']) {
             case calendar::DAYTYPE_HOLIDAY:
-                return 'holiday';
+                // One set not to pause the clock is only ever paused by its weekend.
+                return calendar::excludeholidays() ? 'holiday' : 'weekend';
             case calendar::DAYTYPE_RECESS:
-                return 'recess';
+                return calendar::excluderecesses() ? 'recess' : 'weekend';
             case calendar::DAYTYPE_CLOSED:
                 return 'closed';
             case calendar::DAYTYPE_OPTIONAL:

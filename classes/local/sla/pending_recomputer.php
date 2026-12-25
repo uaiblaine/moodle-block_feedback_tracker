@@ -48,6 +48,41 @@ use block_feedback_tracker\local\calendar\day_counter;
  */
 class pending_recomputer {
     /**
+     * Seconds after which a waiting time is taken again: half the task's hour.
+     *
+     * A run stamps its rows some way into itself, later the more it had to do
+     * before them, so an hour here would leave the rows of a slow run for the
+     * run after the next.
+     */
+    private const STALE_AFTER = 1800;
+
+    /**
+     * The rows this class keeps current: the live hand-ins still waiting. One
+     * with no submission date has no waiting time to compute.
+     */
+    private const PENDING_WHERE = "timegraded IS NULL
+                AND submissionstatus = :substatus
+                AND islatest = 1
+                AND iscurrent = 1
+                AND timesubmitted > 0";
+
+    /**
+     * When the pending row left longest without an update was last brought up to date.
+     *
+     * @return int|null Null when nothing is pending.
+     */
+    public static function oldest_update(): ?int {
+        global $DB;
+        $oldest = $DB->get_field_sql(
+            "SELECT MIN(COALESCE(effectiveasof, timecreated))
+               FROM {block_feedback_tracker_sub}
+              WHERE " . self::PENDING_WHERE,
+            ['substatus' => submission_status::SUBMITTED]
+        );
+        return $oldest === null || $oldest === false ? null : (int) $oldest;
+    }
+
+    /**
      * Recompute the effective hours of stale pending ledger rows.
      *
      * @param int $batchsize Maximum rows to process this run.
@@ -60,15 +95,12 @@ class pending_recomputer {
         $now = $now ?? time();
         $calver = calendar::current_version();
         $deadline = $now + $timecap;
-        $stalecutoff = $now - 3600;
+        $stalecutoff = $now - self::STALE_AFTER;
 
         $rows = $DB->get_records_sql(
             "SELECT id, courseid, groupid, timesubmitted
                FROM {block_feedback_tracker_sub}
-              WHERE timegraded IS NULL
-                AND submissionstatus = :substatus
-                AND islatest = 1
-                AND iscurrent = 1
+              WHERE " . self::PENDING_WHERE . "
                 AND (effectivecalver < :calver OR effectiveasof IS NULL OR effectiveasof < :asof)
               ORDER BY COALESCE(effectiveasof, 0) ASC, id ASC",
             ['substatus' => submission_status::SUBMITTED, 'calver' => $calver, 'asof' => $stalecutoff],
@@ -85,10 +117,6 @@ class pending_recomputer {
             }
 
             $timesubmitted = (int) $r->timesubmitted;
-            if ($timesubmitted <= 0) {
-                $count++;
-                continue;
-            }
 
             $effective = academic_time::elapsed_effective_hours(
                 (int) $r->courseid,
@@ -116,7 +144,8 @@ class pending_recomputer {
         }
 
         foreach ($touched as [$courseid, $groupid]) {
-            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_SUBMISSION);
+            // Nobody did anything: the hourly pass must not queue ahead of those who did.
+            dirty_queue::enqueue($courseid, $groupid, dirty_queue::REASON_WINDOW);
         }
 
         return ['count' => $count, 'tuples' => count($touched)];

@@ -23,6 +23,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Read-only token for every job. uaiblaine/moodle-workflows declares the same
+# block itself; artifact uploads use the runner's own token, not this one.
+permissions:
+  contents: read
+
 jobs:
   # Single reusable-workflow call for this branch's one Moodle version
   # (version.php $plugin->supported). Named explicitly rather than detected
@@ -31,7 +36,7 @@ jobs:
   # own when resolving merges and cherry-picks.
   ci-501:
     name: Moodle 5.01
-    uses: uaiblaine/moodle-workflows/.github/workflows/moodle-plugin-ci.yml@2019f27fc81178fecdd698ccb198ede008eeed7d # main 2026-12-06
+    uses: uaiblaine/moodle-workflows/.github/workflows/moodle-plugin-ci.yml@a647c4b6e6bf154eebd56083d4b6dacfa187481b # main 2026-12-23
     with:
       runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || '' }}
       moodle-core-branch: MOODLE_501_STABLE

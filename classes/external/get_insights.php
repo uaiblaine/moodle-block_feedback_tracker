@@ -28,6 +28,9 @@ namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\calendar\calendar;
 use block_feedback_tracker\local\output\numfmt;
+use block_feedback_tracker\local\payload\responsiveness_payload;
+use block_feedback_tracker\local\plaintext;
+use block_feedback_tracker\local\sla\group_access;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
@@ -47,7 +50,7 @@ class get_insights extends external_api {
     public const CACHE_TTL = 900;
 
     /** Cache-key version. Bump when the result shape or the formatting of its values changes. */
-    public const CACHE_KEY_VERSION = 6;
+    public const CACHE_KEY_VERSION = 7;
 
     /**
      * Parameters — no inputs.
@@ -83,6 +86,8 @@ class get_insights extends external_api {
         }
 
         $cache = \cache::make('block_feedback_tracker', 'dashboard_payload');
+        // The courses and groups the viewer may see are part of the key, so
+        // losing one of them re-keys at once.
         // Language is part of the key because the metric suffixes are
         // localised and the course and group names filtered server-side; the
         // banding ruler is, because it picks the gentle watch's count.
@@ -90,7 +95,7 @@ class get_insights extends external_api {
         $key = 'insights_v' . self::CACHE_KEY_VERSION
             . '_' . calendar::current_version()
             . '_' . $USER->id
-            . '_' . ($scope === null ? 'all' : 'scoped')
+            . '_' . \block_feedback_tracker\local\sla\dashboard_scope::digest($userid)
             . ($usedays ? '_d' : '')
             . '_' . current_language();
         $cached = $cache->get($key);
@@ -99,7 +104,7 @@ class get_insights extends external_api {
             && isset($cached['lastsynced'])
             && (time() - (int) $cached['lastsynced']) < self::CACHE_TTL
         ) {
-            return $cached;
+            return self::without_unseen_names($cached, $userid);
         }
 
         $rows = self::source_rows($userid);
@@ -124,6 +129,28 @@ class get_insights extends external_api {
             $result['gentle_watch'] = $gentlewatch;
         }
         $cache->set($key, $result);
+        return self::without_unseen_names($result, $userid);
+    }
+
+    /**
+     * The answer with a number in place of each group name core does not show
+     * the viewer. Asked of a cached answer too, so it follows the viewer's
+     * rights now.
+     *
+     * @param array $result The function's answer.
+     * @param int $userid
+     * @return array
+     */
+    private static function without_unseen_names(array $result, int $userid): array {
+        foreach (['bright_spot', 'most_improved', 'gentle_watch'] as $slot) {
+            $groupid = (int) ($result[$slot]['groupid'] ?? 0);
+            if (
+                $groupid > 0
+                && in_array($groupid, group_access::unnamed_group_ids((int) $result[$slot]['courseid'], $userid), true)
+            ) {
+                $result[$slot]['groupname'] = responsiveness_payload::fallback_group_name($groupid);
+            }
+        }
         return $result;
     }
 
@@ -298,12 +325,12 @@ class get_insights extends external_api {
      * @return array{courseid:int, coursename:string, groupid:int, groupname:string}
      */
     private static function identity(\stdClass $row): array {
-        $options = ['context' => \context_course::instance((int) $row->courseid), 'escape' => false];
+        $context = \context_course::instance((int) $row->courseid);
         return [
             'courseid'   => (int) $row->courseid,
-            'coursename' => format_string((string) $row->coursename, true, $options),
+            'coursename' => plaintext::format((string) $row->coursename, $context),
             'groupid'    => (int) $row->groupid,
-            'groupname'  => format_string((string) ($row->groupname ?? ''), true, $options),
+            'groupname'  => plaintext::format((string) ($row->groupname ?? ''), $context),
         ];
     }
 

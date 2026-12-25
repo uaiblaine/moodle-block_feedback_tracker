@@ -101,6 +101,33 @@ final class get_pause_timeline_test extends \advanced_testcase {
     }
 
     /**
+     * A pause note stored with markup is returned as plain text instead of failing the service.
+     *
+     * @return void
+     */
+    public function test_a_note_with_markup_is_returned_as_plain_text(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $teacher, $mineid] = $this->two_group_course();
+        // A week always holds working hours for the pause to cut.
+        $DB->set_field('block_feedback_tracker_sub', 'timesubmitted', time() - WEEKSECS, ['id' => $mineid]);
+        $this->generator()->create_pause_window([
+            'timestart' => time() - 30 * DAYSECS,
+            'timeend' => time() + DAYSECS,
+            'note' => 'Strike <b>week</b> & R&D',
+        ]);
+        \block_feedback_tracker\local\sla\process_memos::reset();
+        $this->setUser($teacher);
+
+        $result = external_api::clean_returnvalue(
+            get_pause_timeline::execute_returns(),
+            get_pause_timeline::execute($mineid)
+        );
+
+        $this->assertContains('Strike week & R&D', array_column($result['pauses'], 'note'));
+    }
+
+    /**
      * A separate-groups teacher must not read timing data for a submission
      * belonging to a group they cannot see.
      *

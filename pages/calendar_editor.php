@@ -31,12 +31,18 @@ require(__DIR__ . '/../../../config.php');
 
 use block_feedback_tracker\form\business_hours_form;
 use block_feedback_tracker\form\calendar_editor_forms;
+use block_feedback_tracker\local\calendar\editor_lists;
 
 require_login();
 $context = context_system::instance();
 require_capability('block/feedback_tracker:managecalendar', $context);
 
-$PAGE->set_url('/blocks/feedback_tracker/pages/calendar_editor.php');
+$daypage = optional_param('daypage', 0, PARAM_INT);
+$pausepage = optional_param('pausepage', 0, PARAM_INT);
+$PAGE->set_url('/blocks/feedback_tracker/pages/calendar_editor.php', array_filter([
+    'daypage' => $daypage,
+    'pausepage' => $pausepage,
+]));
 $PAGE->set_context($context);
 $PAGE->set_title(get_string('caleditor_title', 'block_feedback_tracker'));
 $PAGE->set_heading(get_string('caleditor_title', 'block_feedback_tracker'));
@@ -127,9 +133,9 @@ try {
     $noticeerrors = [];
 }
 
-// Inline GET-style delete actions (links from the data tables).
+// Delete buttons of the data tables. Only a POST acts, so the session key never travels in an address.
 $action = optional_param('action', '', PARAM_ALPHANUMEXT);
-if ($action !== '' && confirm_sesskey()) {
+if ($action !== '' && data_submitted() && confirm_sesskey()) {
     try {
         if ($action === 'remove_day') {
             $daydate = required_param('daydate', PARAM_INT);
@@ -158,21 +164,9 @@ if ($action !== '' && confirm_sesskey()) {
 }
 
 // Data tables.
-$days = $DB->get_records(
-    'block_feedback_tracker_cday',
-    null,
-    'daydate ASC',
-    'id, daydate, daytype, starttime, endtime, note',
-    0,
-    100
-);
+$days = editor_lists::days($daypage);
 $dayrows = [];
-foreach ($days as $d) {
-    $delurl = new moodle_url('/blocks/feedback_tracker/pages/calendar_editor.php', [
-        'action'  => 'remove_day',
-        'daydate' => $d->daydate,
-        'sesskey' => sesskey(),
-    ]);
+foreach ($days['rows'] as $d) {
     // Localised day type; a sub-day optional row also shows its window,
     // e.g. "Optional · 16:00-18:00".
     $typecell = \block_feedback_tracker\local\calendar\calendar::daytype_label((string) $d->daytype);
@@ -194,26 +188,15 @@ foreach ($days as $d) {
             $typecell,
             (string) ($d->note ?? ''),
         ],
-        'deleteurl'  => $delurl->out(false),
-        'deletetext' => get_string('delete', 'core'),
+        'action' => 'remove_day',
+        'keyname' => 'daydate',
+        'keyvalue' => (int) $d->daydate,
     ];
 }
 
-$pauses = $DB->get_records(
-    'block_feedback_tracker_cpause',
-    null,
-    'timestart DESC',
-    '*',
-    0,
-    100
-);
+$pauses = editor_lists::pauses($pausepage);
 $pauserows = [];
-foreach ($pauses as $p) {
-    $delurl = new moodle_url('/blocks/feedback_tracker/pages/calendar_editor.php', [
-        'action'  => 'delete_pause',
-        'id'      => $p->id,
-        'sesskey' => sesskey(),
-    ]);
+foreach ($pauses['rows'] as $p) {
     $scopelabel = (string) $p->scopelevel;
     if ((int) $p->scopeid > 0) {
         $scopelabel .= ':' . (int) $p->scopeid;
@@ -226,10 +209,19 @@ foreach ($pauses as $p) {
             $p->timeend !== null ? userdate((int) $p->timeend) : '—',
             (string) ($p->note ?? ''),
         ],
-        'deleteurl'  => $delurl->out(false),
-        'deletetext' => get_string('delete', 'core'),
+        'action' => 'delete_pause',
+        'keyname' => 'id',
+        'keyvalue' => (int) $p->id,
     ];
 }
+
+$paging = static fn(array $list, string $param): string => $OUTPUT->paging_bar(
+    $list['total'],
+    $list['page'],
+    editor_lists::PER_PAGE,
+    $PAGE->url,
+    $param
+);
 
 // Build the hours-section per-day list with each form rendered as a string.
 // Weekday names come from a known Monday (5 January 2026): dayofweek 0 is Monday.
@@ -254,6 +246,13 @@ $event->trigger();
 echo $OUTPUT->header();
 echo $OUTPUT->render_from_template('block_feedback_tracker/calendar_editor', [
     'heading'  => get_string('caleditor_title', 'block_feedback_tracker'),
+    'intro'    => get_string(
+        'caleditor_recalculation',
+        'block_feedback_tracker',
+        \block_feedback_tracker\local\sla\rollup_service::window_days()
+    ),
+    'actionurl' => $PAGE->url->out(false),
+    'sesskey'  => sesskey(),
     'notice'   => $notice !== null ? [
         'text' => $notice,
         'level' => $noticelevel,
@@ -273,6 +272,7 @@ echo $OUTPUT->render_from_template('block_feedback_tracker/calendar_editor', [
             get_string('caleditor_col_actions', 'block_feedback_tracker'),
         ],
         'rows'         => $dayrows,
+        'paging'       => $paging($days, 'daypage'),
         'addform'      => $dayform->render(),
         'bulkform'     => $bulkform->render(),
     ],
@@ -294,6 +294,7 @@ echo $OUTPUT->render_from_template('block_feedback_tracker/calendar_editor', [
             get_string('caleditor_col_actions', 'block_feedback_tracker'),
         ],
         'rows'    => $pauserows,
+        'paging'  => $paging($pauses, 'pausepage'),
         'addform' => $pauseform->render(),
     ],
 ]);

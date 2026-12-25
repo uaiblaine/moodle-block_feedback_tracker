@@ -43,6 +43,8 @@
 
 import {html, useState, useEffect, useRef} from 'block_feedback_tracker/lib/preact';
 import Badge from 'block_feedback_tracker/components/Badge';
+import CardSort from 'block_feedback_tracker/components/CardSort';
+import GradeLink from 'block_feedback_tracker/components/GradeLink';
 import ResponsivenessModule from 'block_feedback_tracker/components/ResponsivenessModule';
 import AcademicDaysStrip from 'block_feedback_tracker/components/AcademicDaysStrip';
 import StatusDistributionBar from 'block_feedback_tracker/components/StatusDistributionBar';
@@ -54,7 +56,6 @@ import {aggregate, perceivedLabel} from 'block_feedback_tracker/lib/aggregate';
 import {getPendingSubmissions, getGradedSubmissions, getAcademicDays, getReportScopes}
     from 'block_feedback_tracker/lib/api';
 import {formatHours, formatDays, formatDate, usesDays, formatCount} from 'block_feedback_tracker/lib/format';
-import {graderUrl} from 'block_feedback_tracker/lib/grader';
 import {setUserPreference} from 'core_user/repository';
 import Notification from 'core/notification';
 
@@ -159,6 +160,7 @@ const SortableHeader = ({label, sortKey, currentKey, currentOrder, onClick}) => 
     }
     return html`
         <th scope="col"
+            aria-label=${label}
             class=${'bft-th-sortable' + (active ? ' is-active' : '')}
             aria-sort=${ariaSort}>
             <button type="button"
@@ -329,7 +331,10 @@ export default function PendingReportView({initial}) {
     // submissions queries. loading starts true so the first paint shows the
     // table skeleton instead of a flash of "no submissions".
     const [submissions, setSubmissions] = useState([]);
-    const [total, setTotal] = useState(0);
+    // Null until the mode's first answer: an unknown count shows as a dash, not as zero.
+    const [total, setTotal] = useState(null);
+    // The filters the rows on screen answer, so a failed change of filter can say they are the previous ones.
+    const [rowsFor, setRowsFor] = useState(null);
     const [counts, setCounts] = useState({});
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -406,6 +411,8 @@ export default function PendingReportView({initial}) {
         ? (i18n.connection_lost || 'Connection lost. Check your internet and try again.')
         : (i18n.pendingreport_error || 'Failed to load.');
 
+    const filterKey = JSON.stringify([mode, groupid, filter, serverSort, sortOrder, search, page]);
+
     /**
      * Fetch a page using the current mode + filters.
      */
@@ -415,6 +422,7 @@ export default function PendingReportView({initial}) {
         setLoading(true);
         setError(null);
         const args = {courseid, groupid, sort: serverSort, order: sortOrder, search, page, perpage};
+        const requested = filterKey;
         try {
             const result = mode === 'graded'
                 ? await getGradedSubmissions(Object.assign({}, args, {bucket: filter}))
@@ -425,6 +433,7 @@ export default function PendingReportView({initial}) {
             setSubmissions(Array.isArray(result.submissions) ? result.submissions : []);
             setTotal(Number(result.total) || 0);
             setCounts(result.counts || {});
+            setRowsFor(requested);
         } catch (e) {
             if (ticket === pageTicket.current) {
                 setError(netMsg(e));
@@ -535,6 +544,7 @@ export default function PendingReportView({initial}) {
     // narrow screens (mirrors the dashboard courses table). Values match the
     // header strings so the card caption always equals its column header.
     const cols = {
+        student: i18n.drilldown_col_student,
         activity: i18n.drilldown_col_activity,
         'class': i18n.pendingreport_filter_class_label || 'Class',
         submitted: i18n.drilldown_col_submitted,
@@ -546,6 +556,11 @@ export default function PendingReportView({initial}) {
             : i18n.drilldown_col_status,
         lastsaved: i18n.drilldown_col_lastsaved || 'Last saved',
     };
+    // The sortable columns in table order, read by the headers and by the card layout's sort control.
+    const sortcolumns = (graded
+        ? ['student', 'activity', 'class', 'submitted', 'graded', 'effective', 'status']
+        : ['student', 'activity', 'class', 'submitted', 'effective', 'perceived', 'status']
+    ).map((key) => ({key, label: cols[key]}));
 
     /**
      * Toggle the collapse state, persisting it as a user preference.
@@ -574,7 +589,7 @@ export default function PendingReportView({initial}) {
         // The two modes have different columns: the old mode's rows go with it, and the skeleton stands in
         // until the new mode's first page lands.
         setSubmissions([]);
-        setTotal(0);
+        setTotal(null);
         setLoading(true);
         setFilter('');
         setCounts({});
@@ -596,6 +611,11 @@ export default function PendingReportView({initial}) {
             const textcol = key === 'student' || key === 'activity' || key === 'class';
             setSortOrder(textcol ? 'asc' : 'desc');
         }
+        setPage(0);
+    };
+
+    const handleOrder = (order) => {
+        setSortOrder(order);
         setPage(0);
     };
 
@@ -656,9 +676,10 @@ export default function PendingReportView({initial}) {
         body: i18n.report_hero_body,
     };
 
+    const totalLabel = total === null ? '–' : formatCount(total);
     const sublineLabel = (graded
         ? (i18n.pendingreport_subline_graded || '{$a} graded')
-        : (i18n.pendingreport_subline_pending || '{$a} awaiting feedback')).replace('{$a}', formatCount(total));
+        : (i18n.pendingreport_subline_pending || '{$a} awaiting feedback')).replace('{$a}', totalLabel);
 
     // Empty-state precedence: skeleton while the first page loads, retry on
     // error, "nothing matches" otherwise; null means the table renders. The
@@ -753,6 +774,8 @@ export default function PendingReportView({initial}) {
                         </select>
                     </label>
                 `}
+                <${CardSort} columns=${sortcolumns} sort=${serverSort} order=${sortOrder} defaultkey="longestwait"
+                    onSort=${handleSort} onOrder=${handleOrder} i18n=${i18n} />
                 <div class="bft-report-controls-spacer"></div>
                 <input type="search"
                        class="bft-search"
@@ -770,7 +793,9 @@ export default function PendingReportView({initial}) {
 
             ${error && submissions.length > 0 && html`
                 <${RetryNotice}
-                    message=${error}
+                    message=${rowsFor === filterKey
+                        ? error
+                        : error + ' ' + (i18n.pendingreport_stale_rows || 'The rows below are from the previous filter.')}
                     onRetry=${fetchPage}
                     retrying=${loading}
                     i18n=${i18n}
@@ -782,39 +807,19 @@ export default function PendingReportView({initial}) {
             <div class="bft-report-body"
                  aria-busy=${loading ? 'true' : 'false'}
                  aria-label=${loading ? i18n.pendingreport_loading : null}>
+                ${loading && submissions.length > 0 && html`
+                    <div class="bft-report-progress" aria-hidden="true"></div>
+                `}
                 ${emptystate}
                 ${!emptystate && html`
                     <table class="bft-report-table">
                         <thead>
                             <tr>
-                                <${SortableHeader} label=${i18n.drilldown_col_student}
-                                    sortKey="student" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                <${SortableHeader} label=${i18n.drilldown_col_activity}
-                                    sortKey="activity" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                <${SortableHeader} label=${(i18n.pendingreport_filter_class_label || 'Class')}
-                                    sortKey="class" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                <${SortableHeader} label=${i18n.drilldown_col_submitted}
-                                    sortKey="submitted" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                ${graded && html`
-                                    <${SortableHeader} label=${i18n.pendingreport_col_graded || 'Graded'}
-                                        sortKey="graded" currentKey=${serverSort}
+                                ${sortcolumns.map((column) => html`
+                                    <${SortableHeader} key=${column.key} label=${column.label}
+                                        sortKey=${column.key} currentKey=${serverSort}
                                         currentOrder=${sortOrder} onClick=${handleSort} />
-                                `}
-                                <${SortableHeader} label=${i18n.pendingreport_col_effective || 'Effective'}
-                                    sortKey="effective" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
-                                ${!graded && html`
-                                    <${SortableHeader} label=${i18n.pendingreport_col_perceived || 'Perceived'}
-                                        sortKey="perceived" currentKey=${serverSort}
-                                        currentOrder=${sortOrder} onClick=${handleSort} />
-                                `}
-                                <${SortableHeader} label=${cols.status}
-                                    sortKey="status" currentKey=${serverSort}
-                                    currentOrder=${sortOrder} onClick=${handleSort} />
+                                `)}
                                 <th class="bft-report-col-action">
                                     ${i18n.pendingreport_col_action || 'Action'}
                                 </th>
@@ -927,11 +932,11 @@ export default function PendingReportView({initial}) {
                                                 tip=${i18n.alloc_split_tip || ''} />
                                         </td>
                                         <td class="bft-report-col-action">
-                                            <a class="bft-report-action-grade" href=${graderUrl(row, config)}>
-                                                ${graded
+                                            <${GradeLink} row=${row} config=${config}
+                                                classname="bft-report-action-grade"
+                                                label=${graded
                                                     ? (i18n.pendingreport_action_review || 'Review')
-                                                    : (i18n.pendingreport_action_grade || 'Grade')}
-                                            </a>
+                                                    : (i18n.pendingreport_action_grade || 'Grade')} />
                                         </td>
                                     </tr>
                                 `;

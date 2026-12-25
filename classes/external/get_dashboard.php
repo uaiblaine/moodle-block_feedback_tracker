@@ -27,6 +27,8 @@ declare(strict_types=1);
 namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\calendar\calendar;
+use block_feedback_tracker\local\plaintext;
+use block_feedback_tracker\local\score\course_score;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -36,8 +38,8 @@ use core_external\external_value;
 /**
  * Aggregates {block_feedback_tracker_group} rows into a per-course summary
  * for the teacher dashboard. One row per course with pending/critical totals,
- * group count, the mean of the groups' medians and scores, and a band derived
- * from that mean score.
+ * group count, the mean of the groups' medians, the pending-weighted mean of
+ * their scores ({@see course_score}), and a band derived from that score.
  *
  * aggregate() in amd/src/lib/aggregate.js reads the per-course shape key by
  * key; a key it reads that is missing here is silently treated as no data.
@@ -52,7 +54,7 @@ class get_dashboard extends external_api {
      * so entries cached by an earlier plugin version stop matching without a
      * purge.
      */
-    public const CACHE_KEY_VERSION = 10;
+    public const CACHE_KEY_VERSION = 11;
 
     /**
      * Parameters.
@@ -92,16 +94,14 @@ class get_dashboard extends external_api {
                 'error'
             );
         }
-        // The key carries the user (so per-user filtering doesn't leak across
-        // teachers), whether the user is in full-site view-all mode (so gaining
-        // or losing that grant re-keys at once), the calendar version, the band
-        // filter, the display unit and the language the course names were
-        // filtered in.
+        // The key carries the user, the courses and groups they may see now (so
+        // losing one re-keys at once), the calendar version, the band filter,
+        // the display unit and the language the course names were filtered in.
         $cache = \cache::make('block_feedback_tracker', 'dashboard_payload');
         $key = 'v' . self::CACHE_KEY_VERSION
             . '_' . calendar::current_version()
             . '_' . $USER->id
-            . '_' . ($scope === null ? 'all' : 'scoped')
+            . '_' . \block_feedback_tracker\local\sla\dashboard_scope::digest($userid)
             . '_' . $band
             . (\block_feedback_tracker\local\sla\bucket::use_day_thresholds() ? '_d' : '')
             . '_' . current_language();
@@ -144,7 +144,7 @@ class get_dashboard extends external_api {
                        SUM(g.overgoal) AS overgoal,
                        SUM(g.critical_days) AS critical_days,
                        SUM(g.overgoal_days) AS overgoal_days,
-                       AVG(g.responsiveness_score) AS avgscore,
+                       " . course_score::sql_sums('g') . ",
                        AVG(g.median_eff_h) AS median_eff_h,
                        AVG(g.median_raw_h) AS perceived_median_hours,
                        AVG(g.cur_median_eff_h) AS cur_median_eff_h,
@@ -171,7 +171,7 @@ class get_dashboard extends external_api {
         // has not yet filled critical_days for the course.
         $usedays = \block_feedback_tracker\local\sla\bucket::use_day_thresholds();
         foreach ($rows as $r) {
-            $avg = $r->avgscore !== null ? (float) $r->avgscore : null;
+            $avg = course_score::from_row($r);
             $cid = (int) $r->courseid;
             $critical = (int) $r->critical;
             $overgoal = (int) $r->overgoal;
@@ -185,11 +185,7 @@ class get_dashboard extends external_api {
             $courses[] = [
                 'courseid'  => $cid,
                 // Filtered but not escaped: PARAM_TEXT and the dashboard's text nodes escape it.
-                'coursename' => format_string(
-                    (string) $r->coursename,
-                    true,
-                    ['context' => \context_course::instance($cid), 'escape' => false]
-                ),
+                'coursename' => plaintext::format((string) $r->coursename, \context_course::instance($cid)),
                 'numgroups' => (int) $r->numgroups,
                 'pending'   => (int) $r->pending,
                 'critical'  => $critical,
@@ -228,7 +224,7 @@ class get_dashboard extends external_api {
      * Order the courses by pending count, most first, then by the name the
      * caller reads.
      *
-     * The name is sorted after format_string(), not in SQL: a multilang name
+     * The name is sorted after it is formatted, not in SQL: a multilang name
      * sorts by its markup in the database, and by the caller's language here.
      * Each sort is stable, so equal names keep the course id order of the query.
      *
@@ -299,37 +295,32 @@ class get_dashboard extends external_api {
         [$insql, $inparams] = $DB->get_in_or_equal($courseids, SQL_PARAMS_NAMED, 'tc');
         $params += $inparams;
         $params['oldest'] = (int) $window[0];
-        $sql = "SELECT id, courseid, day, medianh_eff
-                  FROM {block_feedback_tracker_trend}
-                 WHERE courseid $insql
-                   AND day >= :oldest
-                   AND $visibility";
-        $rows = $DB->get_records_sql($sql, $params);
-
-        // Group rows by (courseid, day) — multiple groupids per course
-        // contribute to the same day; average across groups.
+        /* Averaged in the database, one row per course and day; a course has one row per group and day. Read
+         * through a recordset, because get_records_sql() would key the rows by course and keep one day of each. */
+        $rs = $DB->get_recordset_sql(
+            "SELECT courseid, day, AVG(medianh_eff) AS medianh
+               FROM {block_feedback_tracker_trend}
+              WHERE courseid $insql
+                AND day >= :oldest
+                AND $visibility
+           GROUP BY courseid, day",
+            $params
+        );
         $byday = [];
-        foreach ($rows as $r) {
-            $cid = (int) $r->courseid;
-            $day = (int) $r->day;
-            $val = $r->medianh_eff !== null ? (float) $r->medianh_eff : null;
-            if (!isset($byday[$cid][$day])) {
-                $byday[$cid][$day] = [];
-            }
-            if ($val !== null) {
-                $byday[$cid][$day][] = $val;
+        foreach ($rs as $r) {
+            if ($r->medianh !== null) {
+                $byday[(int) $r->courseid][(int) $r->day] = round((float) $r->medianh, 2);
             }
         }
+        $rs->close();
 
         $out = [];
         foreach ($courseids as $cid) {
             $series = [];
             foreach ($window as $day) {
-                $vals = $byday[$cid][$day] ?? null;
                 $series[] = [
                     'day'   => $day,
-                    'value' => is_array($vals) && !empty($vals)
-                        ? round(array_sum($vals) / count($vals), 2) : null,
+                    'value' => $byday[$cid][$day] ?? null,
                 ];
             }
             $out[$cid] = $series;
