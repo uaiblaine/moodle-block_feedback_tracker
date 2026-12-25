@@ -827,6 +827,9 @@ history of overrides and extensions.
   handed in *after* the old answer, a release or a marker allocation counts as its answer, as
   it does in the assignment itself (`count_submissions_need_grading()` compares the same two
   instants); telling them apart would need the mark's value stored in the ledger.
+- **A reader asks the ledger whether a hand-in was answered** (`timemarked`), never the grade's
+  value alone: an attempt keeps its old mark when the work is handed in again. The grade's date is
+  read only on cycle 0 (`allocation_scope::pending_for_viewer_sql()`), for marks core reports late.
 - **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
   one: `allocmarkerid` follows core's allocation only while the row is open. The writer reads the marker again when
   a withdrawn mark opens the row.

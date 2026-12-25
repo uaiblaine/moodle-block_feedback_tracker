@@ -47,7 +47,7 @@ use block_feedback_tracker\local\sla\group_access;
  * Authorisation and scope are get_dashboard's, from {@see \block_feedback_tracker\local\sla\dashboard_scope}.
  *
  * On an activity that allocates markers a submission is listed for the viewer
- * only when it is unallocated or allocated to the viewer and not yet graded
+ * only when it is unallocated, or allocated to the viewer with no grade for this hand-in
  * ({@see \block_feedback_tracker\local\sla\allocation_scope::pending_for_viewer_sql()}).
  * Other activities are unchanged.
  */
@@ -142,12 +142,7 @@ class get_grader_priority_list extends external_api {
         }
         /* Marker allocation: decided in the SQL so the LIMIT below takes the top N of
          * the viewer's own queue. */
-        [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\allocation_scope::pending_for_viewer_sql(
-            $userid,
-            'sub.iteminstance',
-            'sub.userid',
-            'sub.attemptnumber'
-        );
+        [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\allocation_scope::pending_for_viewer_sql($userid, 'sub');
         $where .= ' AND ' . $pendsql;
         $sqlparams += $pendparams;
         $usedays = \block_feedback_tracker\local\sla\bucket::use_day_thresholds();
