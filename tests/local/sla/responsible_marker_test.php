@@ -406,6 +406,99 @@ final class responsible_marker_test extends \advanced_testcase {
     }
 
     /**
+     * A marker allocated after the answer changes neither who marked it nor how long that took; the resubmission that
+     * follows is the new marker's. The control is the same allocation before the answer.
+     *
+     * @return void
+     */
+    public function test_an_allocation_after_the_answer_leaves_it_alone(): void {
+        global $DB;
+        $env = $this->build_environment('average', true, 1);
+        $userid = (int) $env->student->id;
+        $first = (int) $env->markers[0]->id;
+        $second = $this->create_marker($env);
+        $env->assign->update_allocated_markers($userid, [(int) $second->id]);
+        $this->assertSame((int) $second->id, (int) $this->row($env)->allocmarkerid, 'Control: open work follows.');
+        $env->assign->update_allocated_markers($userid, [$first]);
+        $this->assertSame($first, (int) $this->row($env)->allocmarkerid);
+        $DB->set_field('block_feedback_tracker_sub', 'timeallocmarker', time() - DAYSECS, ['userid' => $userid]);
+        $this->save_grade($env, $env->markers[0], 75.0);
+        $answered = $this->row($env);
+        $this->assertEqualsWithDelta(24.0, (float) $answered->allochours, 0.1, 'Precondition: a measured turnaround.');
+
+        $env->assign->update_allocated_markers($userid, [(int) $second->id]);
+        $this->assertEquals($answered, $this->row($env));
+        // Core announces no removal here, so the allocation is read again by hand.
+        $env->assign->update_allocated_markers($userid, []);
+        submission_ledger::stamp_allocation_for_user(
+            (int) $env->cm->id,
+            $userid,
+            time(),
+            submission_ledger::ALLOC_SOURCE_RECONCILED
+        );
+        $this->assertEquals($answered, $this->row($env), 'Nor does taking the marker off.');
+
+        $env->assign->update_allocated_markers($userid, [(int) $second->id]);
+        $DB->set_field('assign_submission', 'timemodified', time() + 10, ['userid' => $userid]);
+        submission_ledger::upsert_for_cm_user_attempt((int) $env->cm->id, $userid, 0);
+        submission_ledger::stamp_allocation_for_user((int) $env->cm->id, $userid, time() + 20);
+        $rows = array_values($DB->get_records('block_feedback_tracker_sub', ['userid' => $userid], 'cycle'));
+        $this->assertCount(2, $rows);
+        $this->assertSame((int) $second->id, (int) $rows[1]->allocmarkerid);
+        $this->assertSame($first, (int) $rows[0]->allocmarkerid);
+        $this->assertSame($answered->allochours, $rows[0]->allochours);
+    }
+
+    /**
+     * An allocation seen after the answer to work nobody was allocated to does not name its marker as the one who
+     * answered; one the reconciler finds later may have been made before, and is recorded as late.
+     *
+     * @return void
+     */
+    public function test_a_first_allocation_after_the_answer_names_nobody(): void {
+        global $DB;
+        foreach (['observed' => null, 'reconciled' => 'marker'] as $source => $named) {
+            $env = $this->build_environment('average', false, 1);
+            $userid = (int) $env->student->id;
+            $this->save_grade($env, $this->create_marker($env), 75.0);
+            $DB->set_field('block_feedback_tracker_sub', 'timegraded', time() - HOURSECS, ['userid' => $userid]);
+            $marker = $this->create_marker($env);
+            $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker')
+                ->allocate_marker((int) $env->assign->get_instance()->id, $userid, (int) $marker->id);
+
+            submission_ledger::stamp_allocation_for_user((int) $env->cm->id, $userid, time(), $source);
+
+            $row = $this->row($env);
+            $this->assertNotNull($row->timeallocated, 'Stamped, or the reconciler would find it for ever.');
+            $this->assertSame($named === null ? 0 : (int) $marker->id, (int) $row->allocmarkerid, $source);
+            $this->assertNull($row->allochours);
+        }
+    }
+
+    /**
+     * Work whose mark is taken back is open again, and belongs to the marker allocated to it by then.
+     *
+     * @return void
+     */
+    public function test_a_withdrawn_mark_goes_to_the_marker_allocated_now(): void {
+        $env = $this->build_environment('average', true, 1);
+        $userid = (int) $env->student->id;
+        $this->save_grade($env, $env->markers[0], 75.0);
+        $second = $this->create_marker($env);
+        $env->assign->update_allocated_markers($userid, [(int) $second->id]);
+        $this->assertSame((int) $env->markers[0]->id, (int) $this->row($env)->allocmarkerid, 'Precondition: answered.');
+
+        $before = time();
+        $this->save_grade($env, $env->markers[0], -1.0);
+
+        $row = $this->row($env);
+        $this->assertNull($row->timegraded, 'Control: open again.');
+        $this->assertSame((int) $second->id, (int) $row->allocmarkerid);
+        $this->assertGreaterThanOrEqual($before, (int) $row->timeallocmarker);
+        $this->assertSame(submission_ledger::ALLOC_SOURCE_RECONCILED, $row->allocsource);
+    }
+
+    /**
      * Build a processable course with a multi-marker assign and one submitted
      * student whose ledger row exists before any allocation.
      *

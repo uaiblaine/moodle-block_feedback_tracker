@@ -50,13 +50,13 @@ final class process_memos_test extends \basic_testcase {
     private const MEMOS = [
         course_access::class => ['memo', 'allmemo'],
         dashboard_scope::class => ['coursememo'],
-        group_access::class => ['memo'],
+        group_access::class => ['memo', 'unnamedmemo'],
         group_resolver::class => ['memo'],
         submission_ledger::class => ['hasallocationtable', 'skipsubmittermemo'],
         business_hours_lookup::class => ['memo'],
         day_rule_resolver::class => ['memo'],
         pause_lookup::class => ['memo'],
-        peer_stats::class => ['cache'],
+        peer_stats::class => ['cache', 'pool'],
     ];
 
     /**
@@ -70,6 +70,7 @@ final class process_memos_test extends \basic_testcase {
      * Static properties that are not memos, each with why the reset leaves it.
      */
     private const NOT_MEMOS = [
+        dirty_queue::class . '::bulk' => 'Not a cached answer: set only for the span of one walk, and put back when it throws.',
         removal_grace::class . '::uninstalling' => 'Not a cached answer: it records that this request uninstalls the plugin.',
         removal_grace::class . '::discardinginline' => 'Not a cached answer: set only for the span of one block deletion.',
     ];

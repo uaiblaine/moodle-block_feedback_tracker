@@ -65,6 +65,10 @@ Added to a course, the block shows the course score and one card per group, read
 
 The pending-grading report for one course or group. The score card adds how many submissions were answered within the goal and how many are at risk or critical; the strip of the last 30 academic days shows which days met the goal and which were paused (weekends, holidays, recesses). The status bands filter the table, which lists every submission still waiting, longest wait first, with its effective and perceived time and a **Grade** button. **Graded** switches the table to the work already answered.
 
+While an assignment is marked anonymously (*Anonymous submissions* on, identities not revealed yet), its students are listed here, on the group drill-down and in the dashboard's "Grade now" list as "Participant N", with the assignment's own numbers, unless the viewer holds `mod/assign:viewblinddetails`. A name search does not find those rows, and sorting by student places them after the named ones, by number. As in the assignment, the student's group is still shown.
+
+A group hidden from the viewer keeps its figures and its rows but is named by its number, "Group #42", on the block, here, on the drill-down and in the dashboard's "Grade now" and insights. The rule is core's: a holder of `moodle/course:viewhiddengroups` (teachers and managers by default) reads every name; anybody else reads the names of the visible groups and of their own groups whose membership members may see.
+
 ## What counts as a response
 
 The clock stops when the teacher's response is **recorded for the student**: a mark saved in the assignment, or a grade the student can see in the gradebook. For activities that use marking workflow, whether an unreleased mark already counts is an admin setting (see *What counts as pending* below). Two things follow, and both are worth knowing before you read the numbers.
@@ -81,7 +85,7 @@ A submission is **pending** — the "awaiting review" number on the block, the d
 
 - **Marking workflow.** By default a saved mark ends the wait even before it is released; the report tags such rows **"Awaiting release"**. With the admin setting *Stop the clock at release, not at marking* turned on, an unreleased mark keeps the submission pending.
 - **Resubmission.** When a student changes work that was already marked (Moodle's *Graded - resubmitted*), it is pending again with a fresh clock, and the earlier response keeps its recorded time. Each hand-in is measured on its own because a revision after feedback is a new request for a response: folding it into the old one would either erase a turnaround the teacher already achieved or charge them for days the work spent with the student.
-- **Timing.** The block and the dashboard show a summary the plugin refreshes in the background, so it can trail a change by a few minutes; the report lists the submissions themselves.
+- **Timing.** The block and the dashboard show a summary the plugin refreshes in the background, so it can trail a change by a few minutes; the report lists the submissions themselves. The figures over the last 30 days are also refreshed about once a day where nothing happens, so a class that has finished goes back to "no data" once its last graded work is older than that.
 
 The assignment's own **"Needs grading"** count (its grading summary and the *Requires grading* filter) agrees on drafts, latest attempts and empty or unset grades, but the two numbers can still differ:
 
@@ -93,6 +97,7 @@ The assignment's own **"Needs grading"** count (its grading summary and the *Req
 | Submitted by someone who can grade (a teacher using *Switch role*, a TA) | Not counted, unless *Exclude grader submissions* is turned off | Counted |
 | Enrolment suspended or ended | Dropped by a background sweep that runs every two hours, so it can still count for a while | Dropped at once |
 | Marked, not yet released, with *Stop the clock at release* on | Pending | No longer needs grading |
+| Activity hidden or closed to a teacher by its own permissions | Left out of that teacher's lists and their counts; the figures about a whole class still count it: the totals of the block, of the dashboard and at the top of the course report, and the report's academic days strip | Not shown |
 | Old rows an administrator dismissed with `cli/dismiss_legacy_pending.php` | Not counted | Still needs grading |
 | Scope | Every assignment in courses that have the block on the course page itself, visible courses only unless *Process hidden courses* is on | One assignment at a time |
 
@@ -119,11 +124,13 @@ The assignment's own **"Needs grading"** count (its grading summary and the *Req
 
 All settings live under *Site administration → Plugins → Blocks → Feedback Flow* and are stored as `block_feedback_tracker/<name>`. Changing one that the figures depend on re-queues every course's summary for recomputation.
 
+A change to the academic calendar or to a *Calendar behaviour* setting measures again, in the background, the submissions that are waiting and the work graded inside the recent-statistics window (`trend_window_days`, 30 days by default). Work graded before that keeps the hours it already has. A pause of one course or group measures graded work again in that course or group only.
+
 - **Scoring**: the five score weights `weight_compliance` (0.40), `weight_median` (0.25), `weight_critical` (0.15), `weight_pending` (0.10) and `weight_trend` (0.10), rescaled at read time when their sum is not close to 1; the goal `sla_goal_hours` (24 effective hours) or `sla_goal_days` (2 business days); the waiting-time bands `bucket_thresholds_eff` (24, 48, 120 hours) or `bucket_thresholds_days` (2, 5, 10 days); and the score bands `score_thresholds_band` (90, 70, 40).
 - **Calendar behaviour**: `excludeweekends`, `excludeholidays`, `excluderecesses` and `enablebusinesshours` (all on), `weekendmask` (Saturday and Sunday), `timezone` (the server's) and `grading_during_pause_mode` (clipped: time inside a pause never counts).
 - **Processing scope**: `process_hidden_courses` (off), `backfill_active` (off: when on, submissions made before the block was added are measured too) and `backup_ledger` (`rederive`: see *Backup and restore*).
 - **Performance**: batch sizes and time caps of the background tasks (`recompute_batch_size`, `pending_batch_size`, `drain_time_cap_seconds`, `backfill_chunk`, `backfill_chunk_per_course`, `backfill_sub_chunk`, `reconcile_batch_size`, `reconcile_time_cap_seconds`, `retention_batch_size`), the recent-statistics window `trend_window_days` (30), `purge_inactive_after_days` (730) and `retention_days` (365).
-- **Views**: `enable_admin_view_all` (off), `enable_teacher_simulator` (off), `show_perceived_time`, `show_paused_today_indicator`, `show_peer_context` and `exclude_grader_submissions` (on), `release_stops_clock` (off), `reconcile_active` (on), `retention_active` (off), `removal_cleanup_active` (off), `removal_grace_follow_recyclebin` (on), `removal_grace_seconds` (7 days), `display_time_unit` (business hours) and the group card's `group_title_fields` and `group_subtitle_fields` (empty).
+- **Views**: `enable_admin_view_all` (off), `enable_teacher_simulator` (off), `show_paused_today_indicator`, `show_peer_context` and `exclude_grader_submissions` (on), `release_stops_clock` (off), `reconcile_active` (on), `retention_active` (off), `removal_cleanup_active` (off), `removal_grace_follow_recyclebin` (on), `removal_grace_seconds` (7 days), `display_time_unit` (business hours) and the group card's `group_title_fields` and `group_subtitle_fields` (empty).
 - **Tools**: links to the calendar editor, the recompute audit log, the bulk block removal and the data reset pages.
 
 ## Performance: Redis and read-only sessions
@@ -158,6 +165,12 @@ Redis alone changes nothing on these loads, because the session lock dominates; 
 about six times quicker. On the 500-course dashboard what remains is the grader priority list's own work on the
 server, about 500 ms.
 
+## Is the recompute keeping up?
+
+*Site administration > Reports > System status* shows a **Recomputes up to date** check. It warns when a waiting submission has
+gone three hours without an update (the task runs hourly) or a class summary has been queued for two (the queue is
+worked through every five minutes). Look at cron first, then at the *Performance* settings above.
+
 ## Capabilities
 
 | Capability | Context | Given by default to | What it allows |
@@ -185,18 +198,18 @@ The plugin reads `mod_assign` submissions, grades and marker allocations and kee
 | `block_feedback_tracker_group` | The summary of one course group: counts, medians, compliance, score and band | None | The course is deleted |
 | `block_feedback_tracker_trend` | One day of one course group: median time, graded count, compliance | None | The course is deleted, or the day falls outside `retention_days` with `retention_active` on |
 | `block_feedback_tracker_site` | One day of the whole site: medians, percentiles, compliance | None | The day falls outside `retention_days` with `retention_active` on |
-| `block_feedback_tracker_queue` | A course group waiting to be recomputed | None | Recomputed, within five minutes |
+| `block_feedback_tracker_queue` | A course group waiting to be recomputed | None | Recomputed: within five minutes for a new hand-in or grade, in a few runs for the hourly update or a change that reaches the whole site |
 | `block_feedback_tracker_cday` | A calendar exception: holiday, recess, closure or optional day | The administrator who last edited it (`usermodified`) | Removed in the calendar editor, or its date is older than `purge_inactive_after_days` (730) |
 | `block_feedback_tracker_chours` | One weekly business-hours slot | The administrator who last edited it (`usermodified`) | Replaced in the calendar editor |
-| `block_feedback_tracker_cpause` | A manual pause window of the site, a course or a group | The user who last edited it (`usermodified`) | Removed in the calendar editor, or it ended more than `purge_inactive_after_days` ago |
+| `block_feedback_tracker_cpause` | A manual pause window of the site, a course or a group | The user who last edited it (`usermodified`) | Removed in the calendar editor, its course is deleted, or it ended more than `purge_inactive_after_days` ago |
 | `block_feedback_tracker_log` | One recompute: reason, rows affected, start and end | The user who triggered it (`triggeredby`) | 90 days |
 | `block_feedback_tracker_bfcursor` | How far the history backfill has read one course | None | The course is deleted |
 
-Removing the block from a course keeps that course's rows unless `removal_cleanup_active` is on; then they are deleted after the grace period (`removal_grace_seconds`, or the recycle bin's retention). The data reset (`pages/reset.php`, `cli/reset.php`) deletes every measurement table and keeps the calendar and the audit log. The plugin also stores two user preferences, `block_feedback_tracker_dashboard_collapsed` and `block_feedback_tracker_report_collapsed` (whether the dashboard's and the report's top panels are collapsed).
+Removing the block from a course keeps that course's rows unless `removal_cleanup_active` is on; then they are deleted after the grace period (`removal_grace_seconds`, or the recycle bin's retention). Turning the setting off during that period keeps them. The data reset (`pages/reset.php`, `cli/reset.php`) deletes every measurement table and keeps the calendar and the audit log. The plugin also stores two user preferences, `block_feedback_tracker_dashboard_collapsed` and `block_feedback_tracker_report_collapsed` (whether the dashboard's and the report's top panels are collapsed).
 
 Everything above is covered by the Privacy API. A data request exports, per course, the user's submission cycles, the marker slots on their work, the cycles and slots where they were the allocated marker, and, at site level, the calendar rows and recomputes they are recorded against, plus both preferences. A deletion request deletes the student's cycles and slots; for a marker it clears `allocmarkerid` and deletes the slots they held, keeping the students' rows; for the calendar and the audit log it clears the user id and keeps the row. The course summaries hold no user and are recomputed from what remains.
 
-Opening a submission from the dashboard or the report may clear the viewer's own saved filters on the assignment's grading page (status, workflow, marker and name initial), when they would hide that student; those preferences belong to `mod_assign`.
+Opening a submission from the dashboard or the report may clear the viewer's own saved filters on the assignment's grading page (status, workflow, marker and name initial), when they would hide that student; those preferences belong to `mod_assign`. Listing an anonymous student who has no participant number yet creates it in `mod_assign`'s own table (`assign_user_mapping`), as opening the assignment's grading page does; the assignment exports and deletes it.
 
 ## Backup and restore
 

@@ -28,6 +28,7 @@ declare(strict_types=1);
 namespace block_feedback_tracker\task;
 
 use block_feedback_tracker\local\audit\recompute_log;
+use block_feedback_tracker\local\calendar\calendar;
 
 /**
  * Two retention tasks that own real deletion logic, plus the three thin
@@ -36,7 +37,7 @@ use block_feedback_tracker\local\audit\recompute_log;
  * The wrappers get a smoke test rather than a suite: duplicating
  * pending_recomputer_test, site_stats_service_test and trend_service_test here
  * would add ceremony, not safety. What is worth pinning is that each task
- * actually runs and is safe to run twice, since cron will.
+ * reaches its service and is safe to run twice, since cron will.
  *
  * @covers \block_feedback_tracker\task\prune_audit_log
  * @covers \block_feedback_tracker\task\purge_calendar_cache
@@ -165,22 +166,49 @@ final class scheduled_tasks_test extends \advanced_testcase {
     }
 
     /**
-     * The three service wrappers run without error and are idempotent, which
-     * is all a wrapper owes: the arithmetic is covered by the service tests.
+     * Each of the three service wrappers does its service's work, and a second
+     * run changes nothing: a waiting submission gets its hours, and the work
+     * graded yesterday gets one site row and one row of its class. The
+     * arithmetic is covered by the service tests.
      *
      * @return void
      */
-    public function test_service_wrapper_tasks_run_and_are_repeatable(): void {
+    public function test_service_wrapper_tasks_do_their_work_once(): void {
+        global $DB;
         $this->resetAfterTest();
         $this->generator()->seed_default_platform_calendar();
-        $this->generator()->create_rollup_row(['courseid' => 970, 'groupid' => 0]);
+        $noon = (new \DateTimeImmutable('now', calendar::timezone()))->modify('-1 day')->setTime(12, 0);
+        $waiting = $this->generator()->create_ledger_row([
+            'courseid' => 970,
+            'timesubmitted' => time() - 4 * DAYSECS,
+            'effectiveasof' => time() - 2 * HOURSECS,
+            'effectivecalver' => calendar::current_version(),
+        ]);
+        $this->generator()->create_ledger_row([
+            'courseid' => 970,
+            'timesubmitted' => $noon->getTimestamp() - DAYSECS,
+            'timegraded' => $noon->getTimestamp(),
+            'effectivehours' => 6.0,
+            'waitinghours' => 24.0,
+            'effectivecalver' => calendar::current_version(),
+        ]);
+        $day = ['day' => (int) $noon->format('Ymd')];
 
-        foreach ([new recompute_pending(), new recompute_site_stats(), new recompute_trend()] as $task) {
-            $this->run_task($task);
-            $this->run_task($task);
+        foreach (['first', 'second'] as $run) {
+            $this->run_task(new recompute_pending());
+            $hours = (float) $DB->get_field('block_feedback_tracker_sub', 'waitinghours', ['id' => $waiting], MUST_EXIST);
+            $this->assertEqualsWithDelta(96.0, $hours, 0.1, "The waiting submission, $run run.");
+
+            $this->run_task(new recompute_site_stats());
+            $site = $DB->get_records('block_feedback_tracker_site', $day);
+            $this->assertCount(1, $site, "One site row, $run run.");
+            $this->assertSame(1, (int) reset($site)->numgraded);
+
+            $this->run_task(new recompute_trend());
+            $trend = $DB->get_records('block_feedback_tracker_trend', $day + ['courseid' => 970, 'groupid' => 0]);
+            $this->assertCount(1, $trend, "One row of the class, $run run.");
+            $this->assertEqualsWithDelta(6.0, (float) reset($trend)->medianh_eff, 0.01);
         }
-
-        $this->assertTrue(true, 'Each wrapper task completed twice without error.');
     }
 
     /**

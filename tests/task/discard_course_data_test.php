@@ -142,6 +142,7 @@ final class discard_course_data_test extends \advanced_testcase {
         $this->remove_block_instances((int) $course->id);
         course_access::reset_memo();
 
+        set_config('removal_cleanup_active', 1, 'block_feedback_tracker');
         $task = new discard_course_data();
         $task->set_custom_data(['courseid' => (int) $course->id]);
         $task->execute();
@@ -151,6 +152,32 @@ final class discard_course_data_test extends \advanced_testcase {
             $DB->record_exists('block_feedback_tracker_log', ['reason' => 'block_removed']),
             'A silent mass deletion needs a record of why it happened.'
         );
+    }
+
+    /**
+     * Turning the cleanup off inside the grace period keeps the history. A
+     * task finishing a confirmed "discard now" does not depend on the setting.
+     *
+     * @return void
+     */
+    public function test_turning_the_cleanup_off_keeps_the_history(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course] = $this->build_course_with_data();
+        $this->remove_block_instances((int) $course->id);
+        course_access::reset_memo();
+        set_config('removal_cleanup_active', 0, 'block_feedback_tracker');
+        $rows = $DB->count_records('block_feedback_tracker_sub', ['courseid' => $course->id]);
+        $this->assertGreaterThan(0, $rows);
+
+        $task = new discard_course_data();
+        $task->set_custom_data(['courseid' => (int) $course->id]);
+        $task->execute();
+        $this->assertSame($rows, $DB->count_records('block_feedback_tracker_sub', ['courseid' => $course->id]));
+
+        $task->set_custom_data(['courseid' => (int) $course->id, 'explicit' => 1]);
+        $task->execute();
+        $this->assertSame(0, $DB->count_records('block_feedback_tracker_sub', ['courseid' => $course->id]));
     }
 
     /**
@@ -174,6 +201,7 @@ final class discard_course_data_test extends \advanced_testcase {
         ]);
         course_access::reset_memo();
 
+        set_config('removal_cleanup_active', 1, 'block_feedback_tracker');
         $task = new discard_course_data();
         $task->set_custom_data(['courseid' => (int) $course->id]);
         $task->execute();
@@ -205,6 +233,7 @@ final class discard_course_data_test extends \advanced_testcase {
             'Sanity: a hidden course is not processable.'
         );
 
+        set_config('removal_cleanup_active', 1, 'block_feedback_tracker');
         $task = new discard_course_data();
         $task->set_custom_data(['courseid' => (int) $course->id]);
         $task->execute();
@@ -239,6 +268,7 @@ final class discard_course_data_test extends \advanced_testcase {
         blocks_delete_instance(reset($instances));
         course_access::reset_memo();
 
+        set_config('removal_cleanup_active', 1, 'block_feedback_tracker');
         $task = new discard_course_data();
         $task->set_custom_data(['courseid' => (int) $course->id]);
         $task->execute();

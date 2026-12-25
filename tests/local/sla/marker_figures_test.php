@@ -421,4 +421,27 @@ final class marker_figures_test extends \advanced_testcase {
         }
         return $env;
     }
+
+    /**
+     * An activity whose grading is taken from the viewer is left out here as it is from the page's lists, even
+     * while the viewer may still manage its allocations.
+     *
+     * @return void
+     */
+    public function test_a_refused_activity_is_not_reported(): void {
+        global $DB;
+        $env = $this->build_environment(1);
+        $second = $this->add_activity($env);
+        $viewer = (int) $env->coordinator->id;
+        $before = $this->by_marker(marker_figures::for_page((int) $env->course->id, 0, $viewer, false));
+        $this->assertArrayHasKey((int) $second->markers[0]->id, $before, 'Control.');
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('mod/assign:grade', CAP_PROHIBIT, $roleid, $second->context->id, true);
+        $this->assertTrue(has_capability('mod/assign:manageallocations', $second->context, $viewer));
+
+        $after = $this->by_marker(marker_figures::for_page((int) $env->course->id, 0, $viewer, false));
+        $this->assertArrayHasKey((int) $env->markers[0]->id, $after);
+        $this->assertArrayNotHasKey((int) $second->markers[0]->id, $after);
+    }
 }

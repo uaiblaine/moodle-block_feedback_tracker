@@ -219,4 +219,44 @@ final class observer_cost_test extends \advanced_testcase {
             ]);
         }
     }
+
+    /**
+     * Joining a team costs as many statements however many members and
+     * activities without a hand-in the course has.
+     *
+     * @return void
+     */
+    public function test_joining_a_team_costs_the_same_whatever_its_size(): void {
+        $this->resetAfterTest();
+        $this->setup_activity();
+        $generator = $this->getDataGenerator();
+        $groupid = (int) $generator->create_group(['courseid' => $this->course->id])->id;
+        $join = function () use ($generator, $groupid): int {
+            global $DB;
+            $userid = (int) $generator->create_and_enrol($this->course, 'student')->id;
+            $generator->create_group_member(['groupid' => $groupid, 'userid' => $userid]);
+            $event = \core\event\group_member_added::create([
+                'context' => \context_course::instance((int) $this->course->id),
+                'objectid' => $groupid,
+                'relateduserid' => $userid,
+                'other' => ['component' => '', 'itemid' => 0],
+            ]);
+            $before = $DB->perf_get_reads() + $DB->perf_get_writes();
+            observer::group_membership_changed($event);
+            return $DB->perf_get_reads() + $DB->perf_get_writes() - $before;
+        };
+        $generator->create_module('assign', ['course' => $this->course->id, 'teamsubmission' => 1]);
+        $join();
+        $few = $join();
+        for ($i = 0; $i < 10; $i++) {
+            $generator->create_module('assign', ['course' => $this->course->id, 'teamsubmission' => 1]);
+            $generator->create_group_member([
+                'groupid' => $groupid,
+                'userid' => $generator->create_and_enrol($this->course, 'student')->id,
+            ]);
+        }
+        $join();
+
+        $this->assertSame($few, $join());
+    }
 }

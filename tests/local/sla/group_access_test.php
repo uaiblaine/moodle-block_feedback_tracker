@@ -312,4 +312,43 @@ final class group_access_test extends \advanced_testcase {
         $measure($courseids);
         $this->assertSame($measure(array_slice($courseids, 0, 2)), $measure($courseids));
     }
+
+    /**
+     * The groups a viewer may not be told the name of are those core leaves
+     * out of its own lists: hidden from everybody, or shown to members the
+     * viewer is not one of. Holding the capability empties the list.
+     *
+     * @return void
+     */
+    public function test_unnamed_groups_are_the_ones_core_leaves_out(): void {
+        $this->resetAfterTest();
+        $course = $this->generator()->create_tracked_course(['groupmode' => NOGROUPS]);
+        $courseid = (int) $course->id;
+        $viewer = $this->generator()->create_user_in_role($courseid, 'teacher');
+        $ids = [];
+        foreach ([GROUPS_VISIBILITY_ALL, GROUPS_VISIBILITY_MEMBERS, GROUPS_VISIBILITY_OWN, GROUPS_VISIBILITY_NONE] as $visibility) {
+            foreach (['member', 'outsider'] as $side) {
+                $group = $this->getDataGenerator()->create_group([
+                    'courseid' => $courseid,
+                    'visibility' => $visibility,
+                    'participation' => 0,
+                ]);
+                $ids[] = (int) $group->id;
+                if ($side === 'member') {
+                    groups_add_member($group, $viewer);
+                }
+            }
+        }
+        $this->setUser($viewer);
+        group_access::reset_memo();
+        $this->assertSame([], group_access::unnamed_group_ids($courseid, (int) $viewer->id), 'Control: the capability.');
+
+        $this->generator()->deny_capability('moodle/course:viewhiddengroups', \context_course::instance($courseid), 'teacher');
+        group_access::reset_memo();
+        // Asked with members, core reads the database rather than its cache of the course's groups.
+        $shown = array_map('intval', array_keys(groups_get_all_groups($courseid, 0, 0, 'g.*', true)));
+        $expected = array_values(array_diff($ids, $shown));
+        $this->assertCount(4, $expected, 'Precondition: core leaves out both hidden groups and the two of others.');
+        $this->assertSame($expected, group_access::unnamed_group_ids($courseid, (int) $viewer->id));
+    }
 }

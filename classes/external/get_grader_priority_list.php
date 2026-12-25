@@ -26,13 +26,18 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\external;
 
+use block_feedback_tracker\local\plaintext;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use block_feedback_tracker\local\calendar\day_counter;
+use block_feedback_tracker\local\grading\activity_access;
+use block_feedback_tracker\local\grading\anonymity;
 use block_feedback_tracker\local\grading\grader_filters;
+use block_feedback_tracker\local\payload\responsiveness_payload;
+use block_feedback_tracker\local\sla\group_access;
 
 /**
  * Returns the top-N pending submissions by effective wait across every course
@@ -131,6 +136,13 @@ class get_grader_priority_list extends external_api {
             . ' AND sub.islatest = 1 AND sub.iscurrent = 1'
             . ' AND ' . $viswhere;
         $sqlparams['substatus'] = \block_feedback_tracker\local\sla\submission_status::SUBMITTED;
+        // A null scope sees the whole site, and nothing is refused to it.
+        $refused = $scope === null ? [] : activity_access::refused_in_courses($scope, $userid);
+        if ($refused) {
+            [$refusedsql, $refusedparams] = $DB->get_in_or_equal($refused, SQL_PARAMS_NAMED, 'refused', false);
+            $where .= " AND sub.cmid $refusedsql";
+            $sqlparams += $refusedparams;
+        }
         /* Marker allocation: only the viewer's own queue, decided in the SQL so
          * the LIMIT below takes the top N of it rather than of every row. */
         [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql(
@@ -208,17 +220,18 @@ class get_grader_priority_list extends external_api {
          * escaped: PARAM_TEXT and the text nodes the dashboard renders them
          * into escape for themselves. One query each for activity and group
          * names, over at most $limit rows. */
-        $activitynames = self::activity_names(array_map(static fn($r) => (int) $r->cmid, $rows));
+        $cmids = array_map(static fn($r) => (int) $r->cmid, $rows);
+        $activitynames = self::activity_names($cmids);
+        $identities = anonymity::identities($rows, anonymity::hidden_among($cmids, $userid));
         $groupids = array_unique(array_filter(array_map(static fn($r) => (int) $r->groupid, $rows)));
         $groupnames = [];
         if (!empty($groupids)) {
             [$ginsql, $ginparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
             foreach ($DB->get_records_select('groups', "id $ginsql", $ginparams, '', 'id, courseid, name') as $g) {
-                $groupnames[(int) $g->id] = format_string(
-                    (string) $g->name,
-                    true,
-                    ['context' => \context_course::instance((int) $g->courseid), 'escape' => false]
-                );
+                $unnamed = in_array((int) $g->id, group_access::unnamed_group_ids((int) $g->courseid, $userid), true);
+                $groupnames[(int) $g->id] = $unnamed
+                    ? responsiveness_payload::fallback_group_name((int) $g->id)
+                    : plaintext::format((string) $g->name, \context_course::instance((int) $g->courseid));
             }
         }
 
@@ -227,16 +240,10 @@ class get_grader_priority_list extends external_api {
         foreach ($rows as $r) {
             // Pending-only list (timegraded IS NULL): elapsed days run up to now.
             $days = day_counter::between((int) $r->timesubmitted, time());
-            $coursename = format_string(
-                (string) $r->coursename,
-                true,
-                ['context' => \context_course::instance((int) $r->courseid), 'escape' => false]
-            );
-            $submissions[] = [
+            $coursename = plaintext::format((string) $r->coursename, \context_course::instance((int) $r->courseid));
+            $submissions[] = $identities[(int) $r->id] + [
                 'submissionid'   => (int) $r->id,
                 'cmid'           => (int) $r->cmid,
-                'userid'         => (int) $r->userid,
-                'studentname'    => fullname($r),
                 'courseid'       => (int) $r->courseid,
                 'coursename'     => $coursename,
                 'groupid'        => (int) $r->groupid,
@@ -303,11 +310,7 @@ class get_grader_priority_list extends external_api {
         $names = [];
         foreach ($DB->get_records_sql($sql, $params) as $r) {
             \context_helper::preload_from_record($r);
-            $names[(int) $r->cmid] = format_string(
-                (string) $r->name,
-                true,
-                ['context' => \context_module::instance((int) $r->cmid), 'escape' => false]
-            );
+            $names[(int) $r->cmid] = plaintext::format((string) $r->name, \context_module::instance((int) $r->cmid));
         }
         return $names;
     }
@@ -326,8 +329,9 @@ class get_grader_priority_list extends external_api {
             'submissions' => new external_multiple_structure(new external_single_structure([
                 'submissionid'   => new external_value(PARAM_INT, ''),
                 'cmid'           => new external_value(PARAM_INT, ''),
-                'userid'         => new external_value(PARAM_INT, ''),
-                'studentname'    => new external_value(PARAM_TEXT, ''),
+                'userid'         => new external_value(PARAM_INT, get_pending_submissions::USERID_DESC),
+                'blindid'        => new external_value(PARAM_INT, get_pending_submissions::BLINDID_DESC),
+                'studentname'    => new external_value(PARAM_TEXT, get_pending_submissions::STUDENTNAME_DESC),
                 'courseid'       => new external_value(PARAM_INT, ''),
                 'coursename'     => new external_value(PARAM_TEXT, ''),
                 'groupid'        => new external_value(PARAM_INT, ''),

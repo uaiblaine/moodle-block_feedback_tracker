@@ -166,6 +166,72 @@ final class delete_pause_window_test extends \advanced_testcase {
     }
 
     /**
+     * Deleting a course takes the pauses of the course and of its groups, and leaves the site's and another course's.
+     *
+     * @return void
+     */
+    public function test_a_deleted_course_takes_its_pauses_with_it(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $gone = $this->generator()->create_tracked_course();
+        $kept = $this->generator()->create_tracked_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $gone->id]);
+        $context = (int) \context_course::instance($gone->id)->id;
+        $scopes = [
+            'course' => ['course', (int) $gone->id, $context],
+            'group' => ['group', (int) $group->id, $context],
+            'othercourse' => ['course', (int) $kept->id, (int) \context_course::instance($kept->id)->id],
+            'site' => ['site', 0, (int) \context_system::instance()->id],
+        ];
+        $ids = [];
+        foreach ($scopes as $key => [$level, $id, $contextid]) {
+            $ids[$key] = $this->generator()->create_pause_window([
+                'scopelevel' => $level,
+                'scopeid' => $id,
+                'contextid' => $contextid,
+            ]);
+        }
+
+        delete_course($gone, false);
+
+        $this->assertEqualsCanonicalizing(
+            [$ids['othercourse'], $ids['site']],
+            array_map('intval', $DB->get_fieldset_select('block_feedback_tracker_cpause', 'id', '1 = 1'))
+        );
+    }
+
+    /**
+     * A row an earlier version left behind, whose course is gone, is deleted with the capability at the system
+     * context, and by nobody with less.
+     *
+     * @return void
+     */
+    public function test_a_row_whose_course_is_gone_needs_the_system_capability(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->generator()->create_tracked_course();
+        $teacher = $this->generator()->create_user_in_role((int) $course->id, 'editingteacher');
+        $id = $this->generator()->create_pause_window([
+            'scopelevel' => 'course',
+            'scopeid' => 999999,
+            'contextid' => 999999,
+        ]);
+
+        $this->setUser($teacher);
+        try {
+            delete_pause_window::execute($id);
+            $this->fail('A course-level grant must not reach a row with no course.');
+        } catch (\required_capability_exception $e) {
+            $this->assertTrue($DB->record_exists('block_feedback_tracker_cpause', ['id' => $id]));
+        }
+
+        $this->setAdminUser();
+        delete_pause_window::execute($id);
+        $this->assertFalse($DB->record_exists('block_feedback_tracker_cpause', ['id' => $id]));
+    }
+
+    /**
      * Deleting something that is not there is an error, not a silent success.
      *
      * @return void

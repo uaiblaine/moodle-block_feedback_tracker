@@ -129,10 +129,8 @@ class site_stats_service {
         $month = (int) substr((string) $daydate, 4, 2);
         $day = (int) substr((string) $daydate, 6, 2);
         $tz = calendar::timezone();
-        $start = (new \DateTimeImmutable(
-            sprintf('%04d-%02d-%02d 00:00:00', $year, $month, $day),
-            $tz
-        ))->getTimestamp();
-        return [$start, $start + 86400];
+        // The next midnight, not 86400 seconds on: a clock-change day is 23 or 25 hours long.
+        $start = new \DateTimeImmutable(sprintf('%04d-%02d-%02d 00:00:00', $year, $month, $day), $tz);
+        return [$start->getTimestamp(), $start->modify('+1 day')->getTimestamp()];
     }
 }

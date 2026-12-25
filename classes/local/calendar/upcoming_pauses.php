@@ -26,6 +26,8 @@ declare(strict_types=1);
 
 namespace block_feedback_tracker\local\calendar;
 
+use block_feedback_tracker\local\plaintext;
+
 /**
  * Lists scheduled calendar pauses that should be advertised "now" on the
  * block, dashboard and report as a short upcoming-pauses notice.
@@ -53,6 +55,13 @@ class upcoming_pauses {
      * caught. A pause longer than a year before today is implausible.
      */
     private const LOOKBACK_DAYS = 366;
+
+    /**
+     * How far ahead to scan for day-type rows, so the end of a span entered day
+     * by day is its last day and not the edge of the scan. What is announced is
+     * decided by {@see self::is_visible()}, never by this bound.
+     */
+    private const LOOKAHEAD_DAYS = 366;
 
     /**
      * Scheduled pauses visible now for a (course, group), soonest first.
@@ -258,7 +267,7 @@ class upcoming_pauses {
         $from = (new \DateTimeImmutable('@' . $now))->setTimezone($tz)
             ->modify('-' . self::LOOKBACK_DAYS . ' days');
         $to = (new \DateTimeImmutable('@' . $now))->setTimezone($tz)
-            ->modify('+' . self::LEAD_DAYS . ' days');
+            ->modify('+' . self::LOOKAHEAD_DAYS . ' days');
         $fromymd = (int) $from->format('Ymd');
         $toymd = (int) $to->format('Ymd');
 
@@ -371,8 +380,8 @@ class upcoming_pauses {
     }
 
     /**
-     * A stored note as a plain-text label: filtered and stripped of tags by
-     * format_string(), but not HTML-escaped. Every consumer escapes for itself
+     * A stored note as a plain-text label: filtered and stripped of tags
+     * ({@see plaintext}), but not HTML-escaped. Every consumer escapes for itself
      * (the card's Mustache double stash, the text nodes of the JS views), so an
      * escaped label would show a typed "A & B" as "A &amp; B".
      *
@@ -383,7 +392,7 @@ class upcoming_pauses {
         if ($note === null || $note === '') {
             return '';
         }
-        return format_string($note, true, ['context' => \context_system::instance(), 'escape' => false]);
+        return plaintext::format($note, \context_system::instance());
     }
 
     /**

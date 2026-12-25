@@ -45,3 +45,21 @@ Feature: A grade link opens the grader on the linked student
     When I click on "Grade" "link" in the "Sam Student" "table_row"
     Then I should see "Your saved filters or selected group were hiding this student in the grader"
     And I should see "Sam Student" in the "[data-region='grading-navigation-panel']" "css_element"
+
+  # The link carries the participant number, so the grader opens on Sam while
+  # neither the report nor the address says so.
+  Scenario: An anonymous student is listed and opened by participant number
+    Given the following "activities" exist:
+      | activity | name      | course | submissiondrafts | assignsubmission_onlinetext_enabled | blindmarking |
+      | assign   | Essay two | C1     | 0                | 1                                   | 1            |
+    And the following "mod_assign > submissions" exist:
+      | assign    | user     | onlinetext     |
+      | Essay two | student1 | My second work |
+    And I am on the "Course 1" "block_feedback_tracker > Pending report" page logged in as "teacher1"
+    And I change window size to "large"
+    And I should see "Participant" in the "Essay two" "table_row"
+    And I should not see "Sam Student" in the "Essay two" "table_row"
+    When I click on "Grade" "link" in the "Essay two" "table_row"
+    Then I should see "Participant" in the "[data-region='grading-navigation-panel']" "css_element"
+    And I should see "My second work"
+    And I should not see "Sam Student"

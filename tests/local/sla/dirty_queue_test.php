@@ -107,7 +107,124 @@ final class dirty_queue_test extends \advanced_testcase {
     }
 
     /**
-     * Reading a batch returns the oldest tuples first and consumes nothing:
+     * A bulk pass over a tuple that somebody's action dirtied refreshes its time, and it stays new work; new work
+     * over a bulk row makes it new work.
+     *
+     * @return void
+     */
+    public function test_a_bulk_pass_does_not_hide_new_work(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        dirty_queue::enqueue(42, 7, dirty_queue::REASON_GRADE);
+        $DB->set_field('block_feedback_tracker_queue', 'timeenqueued', 100, ['courseid' => 42]);
+        dirty_queue::enqueue(42, 7, dirty_queue::REASON_CALENDAR);
+        dirty_queue::enqueue(43, 7, dirty_queue::REASON_CALENDAR);
+
+        $rows = $DB->get_records_menu('block_feedback_tracker_queue', null, 'courseid', 'courseid, reason');
+        $this->assertSame([42 => dirty_queue::REASON_GRADE, 43 => dirty_queue::REASON_CALENDAR], $rows);
+        $this->assertGreaterThan(100, (int) $DB->get_field('block_feedback_tracker_queue', 'timeenqueued', ['courseid' => 42]));
+
+        dirty_queue::enqueue(43, 7, dirty_queue::REASON_SUBMISSION);
+        $this->assertSame(
+            dirty_queue::REASON_SUBMISSION,
+            $DB->get_field('block_feedback_tracker_queue', 'reason', ['courseid' => 43])
+        );
+    }
+
+    /**
+     * The hourly pass leaves a queued tuple in its place, so that a queue longer than an hour of drains is served whole;
+     * anything somebody did still refreshes it.
+     *
+     * @return void
+     */
+    public function test_the_hourly_pass_leaves_a_queued_tuple_where_it_is(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $stamp = fn(int $courseid): int => (int) $DB->get_field(
+            'block_feedback_tracker_queue',
+            'timeenqueued',
+            ['courseid' => $courseid]
+        );
+        dirty_queue::enqueue(1, 0, dirty_queue::REASON_WINDOW);
+        $DB->set_field('block_feedback_tracker_queue', 'timeenqueued', 100, ['courseid' => 1]);
+        dirty_queue::enqueue(1, 0, dirty_queue::REASON_WINDOW);
+        $this->assertSame(100, $stamp(1));
+        dirty_queue::enqueue(1, 0, dirty_queue::REASON_GRADE);
+        $this->assertGreaterThan(100, $stamp(1), 'Control.');
+        $DB->delete_records('block_feedback_tracker_queue');
+
+        // Ten classes, three hours of passes, two runs an hour of two each.
+        $served = [];
+        for ($hour = 0; $hour < 3; $hour++) {
+            for ($courseid = 1; $courseid <= 10; $courseid++) {
+                dirty_queue::enqueue($courseid, 0, dirty_queue::REASON_WINDOW);
+            }
+            for ($run = 0; $run < 2; $run++) {
+                foreach (dirty_queue::pop_batch(2) as $row) {
+                    $served[(int) $row->courseid] = true;
+                    $DB->delete_records('block_feedback_tracker_queue', ['id' => $row->id]);
+                }
+            }
+            $DB->execute('UPDATE {block_feedback_tracker_queue} SET timeenqueued = timeenqueued - 3600');
+        }
+        $this->assertCount(10, $served);
+    }
+
+    /**
+     * Deleting an activity queues its classes as a walk over many rows, not as somebody's hand-in.
+     *
+     * @return void
+     */
+    public function test_deleting_an_activity_is_not_new_work(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->getDataGenerator()->get_plugin_generator('block_feedback_tracker')->create_ledger_row(['cmid' => 77001]);
+        $DB->delete_records('block_feedback_tracker_queue');
+
+        submission_ledger::delete_for_cm(77001);
+
+        $this->assertSame(
+            [dirty_queue::REASON_BULK],
+            $DB->get_fieldset_select('block_feedback_tracker_queue', 'reason', '1 = 1')
+        );
+    }
+
+    /**
+     * A run cut short serves new work and the backlog in turns, and a batch of one is read as two so that it can. A walk
+     * over many rows queues nobody's action, also when it ends in an exception.
+     *
+     * @return void
+     */
+    public function test_new_work_and_the_backlog_take_turns(): void {
+        global $DB;
+        $this->resetAfterTest();
+        foreach ([1, 2, 3] as $courseid) {
+            dirty_queue::enqueue($courseid, 0, dirty_queue::REASON_WINDOW);
+        }
+        dirty_queue::enqueue(8, 0, dirty_queue::REASON_SUBMISSION);
+        dirty_queue::enqueue(9, 0, dirty_queue::REASON_GRADE);
+        $order = static fn(int $size): array => array_map('intval', array_column(dirty_queue::pop_batch($size), 'courseid'));
+        $this->assertSame([9, 1, 8, 2], $order(4));
+        $this->assertSame([9, 1], $order(1));
+        $this->assertSame([9, 1, 8, 2, 3], $order(50));
+
+        try {
+            dirty_queue::in_bulk(static function (): void {
+                dirty_queue::enqueue(10, 0, dirty_queue::REASON_SUBMISSION);
+                throw new \coding_exception('stop');
+            });
+            $this->fail('The exception travels.');
+        } catch (\coding_exception $e) {
+            dirty_queue::enqueue(11, 0, dirty_queue::REASON_SUBMISSION);
+        }
+        $reasons = $DB->get_records_menu('block_feedback_tracker_queue', null, '', 'courseid, reason');
+        $this->assertSame(dirty_queue::REASON_BULK, $reasons[10]);
+        $this->assertSame(dirty_queue::REASON_SUBMISSION, $reasons[11]);
+    }
+
+    /**
+     * Reading a batch of the backlog returns the oldest tuples first and consumes nothing:
      * a tuple leaves the queue only when its row is deleted, as recompute_one
      * does after a successful recompute.
      *
@@ -117,8 +234,8 @@ final class dirty_queue_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
 
-        dirty_queue::enqueue(1, 0, dirty_queue::REASON_SUBMISSION);
-        dirty_queue::enqueue(2, 0, dirty_queue::REASON_SUBMISSION);
+        dirty_queue::enqueue(1, 0, dirty_queue::REASON_BULK);
+        dirty_queue::enqueue(2, 0, dirty_queue::REASON_BULK);
         $DB->set_field('block_feedback_tracker_queue', 'timeenqueued', 100, ['courseid' => 1]);
         $DB->set_field('block_feedback_tracker_queue', 'timeenqueued', 200, ['courseid' => 2]);
 

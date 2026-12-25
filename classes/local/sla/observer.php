@@ -43,33 +43,6 @@ use block_feedback_tracker\task\rederive_activity;
  */
 class observer {
     /**
-     * Resolve the attempt number core currently considers latest for a user.
-     *
-     * The workflow and allocation events are user-scoped — {assign_user_flags}
-     * has no attemptnumber column — so the target attempt has to be derived.
-     * `latest` is core's own authority and is what the ledger mirrors.
-     *
-     * @param int $cmid
-     * @param int $userid
-     * @return int|null Null when the user has no submission row.
-     */
-    private static function latest_attempt_number(int $cmid, int $userid): ?int {
-        global $DB;
-        $row = $DB->get_record_sql(
-            "SELECT s.attemptnumber
-               FROM {assign_submission} s
-               JOIN {assign} a ON a.id = s.assignment
-               JOIN {course_modules} cm ON cm.instance = a.id AND cm.course = a.course
-               JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-              WHERE cm.id = :cmid AND s.userid = :userid
-           ORDER BY s.latest DESC, s.attemptnumber DESC",
-            ['modname' => 'assign', 'cmid' => $cmid, 'userid' => $userid],
-            IGNORE_MULTIPLE
-        );
-        return $row ? (int) $row->attemptnumber : null;
-    }
-
-    /**
      * Submission state change (created, status updated, assessable submitted).
      *
      * @param \core\event\base $event
@@ -216,7 +189,8 @@ class observer {
         $released = (string) ($other['newstate'] ?? '') === grading_state::WORKFLOW_RELEASED;
         $when = (int) ($event->timecreated ?: time());
 
-        $attempt = self::latest_attempt_number($cmid, $userid);
+        // The event names no attempt: {assign_user_flags} is per student.
+        $attempt = submission_ledger::latest_attempt_number($cmid, $userid);
         if ($attempt === null) {
             return;
         }
@@ -382,17 +356,27 @@ class observer {
     }
 
     /**
-     * Course deleted. Drops all ledger / rollup / trend / queue / backfill-cursor rows.
+     * Course deleted. Drops all ledger / rollup / trend / queue / backfill-cursor
+     * rows, and the pauses of the course and of its groups, whose context goes
+     * with it. They go here and not in
+     * {@see submission_ledger::delete_for_course()}, which also serves courses
+     * that only lost the block.
      *
      * @param \core\event\base $event
      * @return void
      */
     public static function course_deleted(\core\event\base $event): void {
+        global $DB;
         $courseid = (int) ($event->objectid ?? 0);
         if ($courseid <= 0) {
             return;
         }
         submission_ledger::delete_for_course($courseid);
+        $DB->delete_records_select(
+            'block_feedback_tracker_cpause',
+            'contextid = :contextid AND scopelevel <> :site',
+            ['contextid' => (int) $event->contextid, 'site' => 'site']
+        );
     }
 
     /**
@@ -460,7 +444,7 @@ class observer {
             return;
         }
 
-        $attempt = self::latest_attempt_number($cmid, $userid);
+        $attempt = submission_ledger::latest_attempt_number($cmid, $userid);
         if ($attempt === null) {
             // No submission: a gradebook grade with nothing to measure against.
             return;
@@ -609,6 +593,10 @@ class observer {
      * cycle takes them at its next write, and a closed one keeps the dates it
      * closed under.
      *
+     * On team activities the group may also be the team the work is handed in
+     * with, so the user's open rows follow it
+     * ({@see submission_ledger::follow_team()}).
+     *
      * @param \core\event\base $event
      * @return void
      */
@@ -622,12 +610,13 @@ class observer {
             return;
         }
         submission_ledger::reattribute_user($courseid, $userid);
+        submission_ledger::follow_team($courseid, $userid);
     }
 
     /**
      * Group deleted. Queues one {@see reattribute_users} task, which moves the
      * rows that reported under the group to the group each user reports under
-     * now.
+     * now, and the open rows of the team it was to the team each user has now.
      *
      * Core deletes the memberships without a group_member_removed event per
      * member, so this is the only signal. The rows are read in the task, not

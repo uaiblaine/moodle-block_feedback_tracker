@@ -60,6 +60,16 @@ class rollup_service {
     public const TREND_PCT_CAP = 999.99;
 
     /**
+     * Days of graded work the recent figures cover, from trend_window_days.
+     *
+     * @return int
+     */
+    public static function window_days(): int {
+        $days = (int) (get_config('block_feedback_tracker', 'trend_window_days') ?: self::TREND_WINDOW_DAYS);
+        return $days > 0 ? $days : self::TREND_WINDOW_DAYS;
+    }
+
+    /**
      * Recompute and upsert the rollup row for one (courseid, groupid).
      *
      * Guarded by a non-blocking Lock API lock keyed on the tuple: when two
@@ -106,11 +116,7 @@ class rollup_service {
         global $DB;
         $now = $now ?? time();
 
-        $windowdays = (int) (get_config('block_feedback_tracker', 'trend_window_days') ?: self::TREND_WINDOW_DAYS);
-        if ($windowdays <= 0) {
-            $windowdays = self::TREND_WINDOW_DAYS;
-        }
-        $windowsec = $windowdays * 86400;
+        $windowsec = self::window_days() * 86400;
         $cutoffrecent = $now - $windowsec;
 
         $slagoal = (float) (get_config('block_feedback_tracker', 'sla_goal_hours') ?: 24);

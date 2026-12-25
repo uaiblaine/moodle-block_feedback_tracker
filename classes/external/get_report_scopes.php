@@ -27,6 +27,7 @@ declare(strict_types=1);
 namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\payload\responsiveness_payload;
+use block_feedback_tracker\local\plaintext;
 use block_feedback_tracker\local\sla\bucket;
 use block_feedback_tracker\local\sla\group_access;
 use core_external\external_api;
@@ -117,12 +118,9 @@ class get_report_scopes extends external_api {
         }
         $groupnames = [];
         if (!empty($gids)) {
-            foreach ($DB->get_records_list('groups', 'id', $gids, '', 'id, name') as $nr) {
-                $groupnames[(int) $nr->id] = format_string(
-                    (string) $nr->name,
-                    true,
-                    ['context' => $context, 'escape' => false]
-                );
+            $named = array_diff($gids, group_access::unnamed_group_ids($courseid, (int) $USER->id));
+            foreach ($DB->get_records_list('groups', 'id', $named, '', 'id, name') as $nr) {
+                $groupnames[(int) $nr->id] = plaintext::format((string) $nr->name, $context);
             }
         }
         $titles = responsiveness_payload::resolve_group_titles($groupnames);

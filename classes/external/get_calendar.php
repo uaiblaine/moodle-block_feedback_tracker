@@ -28,6 +28,7 @@ namespace block_feedback_tracker\external;
 
 use block_feedback_tracker\local\calendar\business_hours_lookup;
 use block_feedback_tracker\local\calendar\calendar;
+use block_feedback_tracker\local\plaintext;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -99,7 +100,7 @@ class get_calendar extends external_api {
                 'id'           => (int) $d->id,
                 'daydate'      => (int) $d->daydate,
                 'daytype'      => (string) $d->daytype,
-                'note'         => $d->note !== null ? (string) $d->note : null,
+                'note'         => $d->note !== null ? plaintext::format((string) $d->note, $sysctx) : null,
                 'timemodified' => (int) $d->timemodified,
             ];
         }

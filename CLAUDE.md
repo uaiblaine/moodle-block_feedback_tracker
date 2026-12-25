@@ -10,7 +10,7 @@ Moodle version**: this checkout, `MOODLE_502_STABLE`, is the Moodle 5.2 branch
 (`$plugin->requires = 2026042000`, `$plugin->supported = [502, 502]`); `main` is the
 Moodle 5.3 branch, the same commit as `MOODLE_503_STABLE`; `MOODLE_501_STABLE` is 5.1 and `MOODLE_405_STABLE` is 4.5 (`20241007XX`). New
 work lands on `main` and is backported here. Releases follow the fleet
-pattern: one per branch, tagged `v<moodle>-r<N>` (this branch: `v5.2-r1`), the
+pattern: one per branch, tagged `v<moodle>.0.<N>` (this branch: `v5.2.0.5`; `v5.2-r4` and older kept their names), the
 same name in `$plugin->release`, with the `git archive` zip of the tag
 attached. CI is the
 **moodle-an-hochschulen/moodle-workflows** reusable workflow, one call in
@@ -121,6 +121,7 @@ classes/
                              formatting (numfmt), bulk-removal rows
     payload/                 responsiveness_payload (block + WS share this)
     score/                   responsiveness_calculator (5-term formula) + peer_stats
+                             + course_score (the one mean of the group scores)
     sla/                     Ledger, rollup, observer, course_access gate
 cli/                         reset / recompute_all / recompute_one / backfill_* /
                              dismiss_legacy_pending maintenance scripts
@@ -435,6 +436,12 @@ standalone lowercase comment.
 - `block_feedback_tracker_group` is a **materialized** rollup: after changing
   any rollup computation, existing rows stay stale until recomputed — run
   `cli/recompute_all.php` (or let `drain_queue` process re-enqueued tuples).
+- A rollup column computed over a time window changes with no event. The hourly
+  `recompute_pending` queues, through `local\sla\expired_rollups`, each tuple
+  not recomputed for a day that still carries one. A new windowed column must
+  be null (or 0) when its window is empty, and is added to that query when it
+  can hold a value while the ones listed there do not; otherwise a finished
+  class keeps it for ever, or is queued every day.
 
 ### Upgrade savepoints
 
@@ -673,6 +680,30 @@ background walk up to 100,000 rows. Judge a handler by those counts, not by
 how many loops or queries its source contains: a loop over one person's
 attempts or over a course's groups is within the contract.
 
+## The dirty queue's order (`local/sla/dirty_queue.php`)
+
+The drain gives up to half of each batch to the newest of `NEW_WORK` (`submission`,
+`grade`), and the rest to the oldest rows of the whole queue, in turns, so a run cut short
+serves both. So the reason is part of the contract: **a walk over many tuples never queues with
+those two.** The hourly pass (`window`) also leaves a queued row where it is: it reaches every
+waiting tuple, and re-stamping them would starve those the drain had not reached. A walk names another reason, or runs inside `dirty_queue::in_bulk()` when it writes
+through the methods a person's action uses (the backfill, the reconciler's repairs, the
+re-attribution of a deleted group).
+
+## What a calendar change recalculates (`local/sla/graded_recomputer.php`)
+
+Every new `calver` makes the hourly task measure the pending rows again. The
+answered rows inside `rollup_service::window_days()` (owner decision,
+2026-12-23), and then the stored daily figures of those days, follow
+`calendar::site_version()`, which only a change that reaches every course
+moves: a pause of one course or group marks its own rows (`remeasure_scope`,
+ten minutes later, for writers that had read the old pauses). Rows go in the
+order they were last measured and the days never wait for the last row, so
+frequent edits delay a figure and never starve it; keep both properties. Older answers keep
+their hours: no headline reads them, and the calendar rows they were measured
+with may be purged. A new measure of an answered row goes in
+`submission_ledger::measure_again()` too, or a calendar change leaves it behind.
+
 ## Reconciliation sweeps (`classes/task/reconcile_ledger.php`)
 
 Every sweep goes through `walk()`: a cheap **window** query fetches up to
@@ -780,11 +811,67 @@ history of overrides and extensions.
   that rewrites these columns: one that reached closed cycles would erase the
   record, and one over open cycles only would run a group-sized write in a
   teacher's request for columns nothing reads.
+- **Whose work a mark is for is decided in one place, `local\sla\team_cycles`.** Core keeps
+  one mark, one release and one gradebook grade per student, whatever team the work was handed
+  in with, so an answered row stays its team's and the writer, `follow_team()` and the
+  reconciler's selectors all ask `team_cycles`. A new selector over team rows asks it too, or
+  it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
+  statements per row, so it runs through `keep_in_time()`, which stops inside the window.
+- **`assign_grades.timemodified` does not say when a mark was given.** Core also
+  restamps it with the mark untouched: on a release, a workflow change made in bulk and a marker
+  allocated in quick grading, for instance (the batch allocation does not). For work handed in *before* the old
+  team's answer the grade history decides whether a grader gave a new mark, by value and
+  grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
+  grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
+  taken back, saved again that way and released again reads as a new one. When the new team
+  handed in *after* the old answer, a release or a marker allocation counts as its answer, as
+  it does in the assignment itself (`count_submissions_need_grading()` compares the same two
+  instants); telling them apart would need the mark's value stored in the ledger.
+- **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
+  one, on single-marker activities as decision D1 does on multi-marking ones: `allocmarkerid`
+  follows core's allocation only while the row is open. The writer reads the marker again when
+  a withdrawn mark opens the row.
 - **Group changes move rows, not dates.** `group_member_added` /
   `group_member_removed` run `submission_ledger::reattribute_user()` for the
   one user; `group_deleted` queues one `reattribute_users` task for the
   course and group (core's duplicate check), which walks the users whose rows
   reported under the group in pages, with no ceiling.
+
+## Anonymous marking (`local/grading/anonymity.php`)
+
+`anonymity` is the one rule for naming a student: it mirrors
+`assign::is_blind_marking()` and `assign::fullname()`, so without
+`mod/assign:viewblinddetails` a viewer gets "Participant N" until the
+identities are revealed.
+
+- **A surface that names a student goes through `anonymity::identities()`**,
+  never `fullname()` on a ledger row. An anonymous row carries `userid` 0 and
+  the number in `blindid`; a named one the other way round. No other field may
+  carry the id.
+- **A search, a sort or a filter over `{user}` leaves out the activities of
+  `anonymity::hidden_in_course()`**, tie-breaks included: a match or a position
+  names the student as well as a column does.
+- **Grade links name the student through `graderUrl()` and
+  `grader_filters::open()`.** Under anonymity a user id is refused, even beside
+  a valid number: any answer that depends on both says whose number it is.
+- **A grade link is drawn by `components/GradeLink`**, never by hand: a gated
+  one posts the session key to `pages/open_grader.php`, which changes nothing
+  for any other request. No address carries the key (`js_php_lockstep_test`).
+- Missing numbers are created here, for the listed rows, under a lock. Core's
+  `get_uniqueid_for_user()` writes `$SESSION->activegroup`, which a service
+  declared `readonlysession` must not, and numbers the whole class.
+- Groups stay visible, because core shows them under anonymous marking.
+
+## Refused activities (`local/grading/activity_access.php`)
+
+The plugin's capabilities are per course. A list of submissions, and anything
+that opens one, also leaves out the activities `activity_access` says are
+refused to the viewer, before it counts (owner decision, 2026-12-23: only an
+explicit refusal, what the course gives and the activity takes, or a hidden
+activity). Whoever lacks `mod/assign:grade` in the course is refused nothing.
+The figures about a whole class still count those submissions, and the README
+says so: the totals of the block, of the dashboard and at the top of the course
+report (the class rollup), and the report's academic-days strip.
 
 ## Submission-status scope (submitted-only)
 
@@ -985,6 +1072,15 @@ without one.
   `local\sla\group_access::visible_group_ids()` — `null` = unrestricted, `[]` =
   nothing visible (short-circuit), `int[]` = whitelist that **never** includes
   groupid 0 ("ungrouped" is unrestricted-only). Don't reimplement.
+- A service that names a group asks `group_access::unnamed_group_ids()` too: a
+  group core hides from the viewer is shown by its number
+  (`responsiveness_payload::fallback_group_name()`), its order included. The
+  figures and rows of that group stay, unrestricted or not. Every file that reads
+  group records asks it or has its reason in `hidden_group_names_test`.
+- A cached answer built from what a viewer may see carries that in its key
+  (`dashboard_scope::digest()`, or `responsiveness_payload::groups_stamp()`,
+  which covers the names too and which the browser's kept pages use), or it
+  outlives a lost course, group or name.
 
 ## Capability checks
 
