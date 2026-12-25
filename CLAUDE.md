@@ -1132,6 +1132,11 @@ The canonical guard is in [`lib.php`](lib.php):
   `preventResetByRollback()` (on PostgreSQL a collision aborts the test's
   wrapping transaction) and a stubbed `dispose()`. Reuse it for any other
   read-then-insert writer rather than calling a race untestable.
+- **A page a test runs loads `config.php` with `require_once`** (Moodle 4.5 only).
+  `config.php` at the root empties `$CFG` before it calls `lib/setup.php`, which
+  runs once: a page that says `require` inside a test goes on with an empty
+  `$CFG`. From 5.1 on `public/config.php` is a stub that already says
+  `require_once`, so the page tests written there pass without it.
 - **Suite-level guards** — each fails on a change no single-feature test sees:
   `process_memos_test` (a static memo added in `classes/` must also be reset by
   `process_memos::reset()`), `ci_matrix_test` (the branches of

@@ -30,7 +30,7 @@
 
 use block_feedback_tracker\local\grading\grader_filters;
 
-require(__DIR__ . '/../../../config.php');
+require_once(__DIR__ . '/../../../config.php');
 require_once($CFG->dirroot . '/mod/assign/locallib.php');
 
 $cmid = required_param('id', PARAM_INT);
