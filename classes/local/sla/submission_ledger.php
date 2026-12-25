@@ -68,6 +68,21 @@ class submission_ledger {
      */
     public const ALLOC_SOURCE_LATE = 'late';
 
+    /** Why an old mark answers: somebody saved the student's grade. */
+    public const STANDS_SAVED = 'saved';
+
+    /** Why an old mark answers: the work moved past its marking. */
+    public const STANDS_MOVED_ON = 'movedon';
+
+    /**
+     * @var array<int, string> The marking-workflow state that left a row's marking open in this process, by row id. Core
+     *      saves the grade in the same request as the state, and that save is no answer.
+     */
+    private static array $leftopen = [];
+
+    /** @var array<int, bool> The rows answered in this process by a save of the mark they had already, by row id. */
+    private static array $stoodby = [];
+
     /** @var int Most members whose ids go into a statement as a list, instead of the query that found them. */
     private const LISTED_MEMBERS = 1000;
 
@@ -117,13 +132,16 @@ class submission_ledger {
      * @param int|null $releasedat Observed marking-workflow release instant,
      *                             supplied by the workflow_state_updated
      *                             observer; mod_assign persists none.
+     * @param string|null $stands What core has just reported that makes the mark answer the hand-in though its value is the
+     *                            earlier one, one of the STANDS_* constants; null for nothing.
      * @return int|null
      */
     public static function upsert_for_cm_user_attempt(
         int $cmid,
         int $userid,
         int $attemptnumber,
-        ?int $releasedat = null
+        ?int $releasedat = null,
+        ?string $stands = null
     ): ?int {
         global $DB;
 
@@ -155,7 +173,7 @@ class submission_ledger {
             if ($group === null) {
                 return null;
             }
-            $ids = self::upsert_for_team_attempt($cmid, $group, $attemptnumber, $releasedat);
+            $ids = self::upsert_for_team_attempt($cmid, $group, $attemptnumber, $releasedat, $userid, $stands);
             return $ids[$userid] ?? null;
         }
 
@@ -192,7 +210,8 @@ class submission_ledger {
             (int) ($submission->latest ?? 1),
             0,
             $grade ?: null,
-            $releasedat
+            $releasedat,
+            $stands
         );
     }
 
@@ -212,13 +231,17 @@ class submission_ledger {
      *                     (everyone not in exactly one group of the grouping).
      * @param int $attemptnumber
      * @param int|null $releasedat Observed marking-workflow release instant.
+     * @param int $standsfor The member that `$stands` is about. Each member has a grade of their own.
+     * @param string|null $stands As for {@see self::upsert_for_cm_user_attempt()}.
      * @return array Ledger row ids keyed by userid.
      */
     public static function upsert_for_team_attempt(
         int $cmid,
         int $groupid,
         int $attemptnumber,
-        ?int $releasedat = null
+        ?int $releasedat = null,
+        int $standsfor = 0,
+        ?string $stands = null
     ): array {
         global $DB;
 
@@ -265,7 +288,8 @@ class submission_ledger {
                 $latest,
                 $groupid,
                 $grade ?: null,
-                $releasedat
+                $releasedat,
+                $memberid === $standsfor ? $stands : null
             );
             if ($subid !== null) {
                 $out[$memberid] = $subid;
@@ -293,6 +317,7 @@ class submission_ledger {
      * @param int $teamgroupid Group the row was fanned out from; 0 for individuals.
      * @param \stdClass|null $grade The member's {assign_grades} row, or null.
      * @param int|null $releasedat Observed marking-workflow release instant.
+     * @param string|null $stands Why the mark answers though it is the earlier one, null when nothing says so.
      * @param bool $retrying True on the single re-entry after a concurrent
      *                       writer won the insert race; bounds the recursion.
      * @return int|null Ledger row id.
@@ -308,6 +333,7 @@ class submission_ledger {
         int $teamgroupid,
         ?\stdClass $grade,
         ?int $releasedat,
+        ?string $stands = null,
         bool $retrying = false
     ): ?int {
         global $DB;
@@ -331,7 +357,7 @@ class submission_ledger {
             'block_feedback_tracker_sub',
             ['cmid' => $cmid, 'userid' => $userid, 'attemptnumber' => $attemptnumber],
             'cycle DESC',
-            'id, cycle, submissionstatus, timesubmitted, timegraded, timemarked, timereleased,
+            'id, cycle, submissionstatus, timesubmitted, timegraded, timemarked, markvalue, markmax, gradestate, timereleased,
              timeclosed, closedsource, timedismissed, timeallocated, timeallocmarker,
              allocmarkerid, allocattrib, timeopens, timecloses, timecutoff, hasrule, teamgroupid, timecreated'
         );
@@ -423,7 +449,47 @@ class submission_ledger {
             }
         }
 
-        $state = grading_state::resolve($assign, $grade ?: null, $flags, $timesubmitted, $isgradable);
+        // The mark this hand-in found. What the grade history says was given has nothing left to compare.
+        $earlier = $decision['given'] === null ? self::earlier_mark($rows, $existing) : null;
+        $workflowstate = grading_state::workflow_state($assign, $flags);
+        if ($existing !== null && $workflowstate !== null) {
+            if (grading_state::leaves_marking_open($existing->gradestate, $workflowstate)) {
+                self::$leftopen[(int) $existing->id] = $workflowstate;
+            }
+            if ((self::$leftopen[(int) $existing->id] ?? null) === $workflowstate) {
+                $stands = null;
+            }
+        }
+
+        /* The date of an old mark, or of a grade row nobody signed, says nothing:
+         * core may have moved it since the hand-in. A save has just dated it, but
+         * the form and quick grading report a state before they save, so work
+         * that moves past its marking is answered now, also when the form then
+         * saves no grade. A row nobody signed is the empty one core creates when
+         * somebody opens the grading form. Such a move or a save makes it an
+         * answer: the offline grading worksheet stores comments unsigned. */
+        $waits = $existing === null || $existing->timemarked === null;
+        $isold = $grade !== null && $earlier !== null && grading_state::is_restamped($assign, $grade, $earlier);
+        $unsigned = $waits && self::is_unsigned($grade, $timesubmitted);
+        if (($isold || $unsigned) && $stands === self::STANDS_MOVED_ON) {
+            $grade = clone $grade;
+            $grade->timemodified = time();
+        } else if ($unsigned && $stands === null) {
+            $grade = clone $grade;
+            $grade->timemodified = $timesubmitted;
+        } else if ($existing !== null && $grade !== null && grading_state::is_answered_by_its_state($assign, $grade, $existing)) {
+            $grade = clone $grade;
+            $grade->timemodified = (int) $existing->timemarked;
+        }
+        $state = grading_state::resolve(
+            $assign,
+            $grade ?: null,
+            $flags,
+            $timesubmitted,
+            $isgradable,
+            $stands !== null ? null : $earlier
+        );
+        $mark = self::mark_to_keep($assign, $grade, $state, $isgradable, $earlier);
 
         /* The release instant exists nowhere in core — {assign_user_flags} has
          * no time columns on any supported version — so it is only ever known
@@ -671,6 +737,8 @@ class submission_ledger {
             'timesubmitted'    => $timesubmitted,
             'timegraded'       => $timegraded,
             'timemarked'       => $state['timemarked'],
+            'markvalue'        => $mark['markvalue'],
+            'markmax'          => $mark['markmax'],
             'timereleased'     => $timereleased,
             'timeclosed'       => $timeclosed,
             'closedsource'     => $closedsource,
@@ -748,9 +816,14 @@ class submission_ledger {
                     $teamgroupid,
                     $grade,
                     $releasedat,
+                    $stands,
                     true
                 );
             }
+        }
+
+        if ($stands === self::STANDS_SAVED && ($isold || $unsigned) && $state['markbelongs']) {
+            self::$stoodby[$subid] = true;
         }
 
         self::set_islatest($cmid, $userid, $attemptnumber, $latest, $inteams);
@@ -772,6 +845,103 @@ class submission_ledger {
         );
 
         return $subid;
+    }
+
+    /**
+     * What the ledger knows of the mark a hand-in found: the row itself, or for a new cycle the mark of the one before.
+     *
+     * @param array $rows The attempt's rows, highest cycle first.
+     * @param \stdClass|null $existing The row being written, null for a new cycle.
+     * @return \stdClass|null A row for {@see grading_state::is_restamped()}, null for a first cycle.
+     */
+    private static function earlier_mark(array $rows, ?\stdClass $existing): ?\stdClass {
+        if ($existing !== null || !$rows) {
+            return $existing;
+        }
+        $before = reset($rows);
+        return (object) ['timemarked' => null, 'markvalue' => $before->markvalue, 'markmax' => $before->markmax];
+    }
+
+    /**
+     * Whether a grade row dated after the hand-in is one nobody signed: the empty row core creates when somebody opens
+     * the grading form. Moodle 5.2 signs every grade it calculates with the marker whose mark completed it.
+     *
+     * The reconciler's sweep of grades makes the same test in SQL.
+     *
+     * @param \stdClass|null $grade The {assign_grades} row, or null.
+     * @param int $timesubmitted The hand-in.
+     * @return bool
+     */
+    private static function is_unsigned(?\stdClass $grade, int $timesubmitted): bool {
+        return $grade !== null
+            && (int) $grade->timemodified > $timesubmitted
+            && (int) $grade->grader === grading_state::NO_GRADER;
+    }
+
+    /**
+     * Take back the answer of a save that turns out to have marked nothing.
+     *
+     * Core saves the grade and only then reports what the save was for in two
+     * places. The batch action names a workflow state, changed or not, and quick
+     * grading names the markers it allocated. The grading form reports both
+     * before it saves. So a state that leaves the marking to be done, or an
+     * allocation, reported after a save of the mark the work had already, says
+     * that nobody marked it. An answer given by a state is not such a save. The
+     * caller has the work read again.
+     *
+     * @param int $cmid
+     * @param int $userid
+     * @param int $attemptnumber
+     * @return bool Whether an answer was taken back.
+     */
+    public static function take_back_save(int $cmid, int $userid, int $attemptnumber): bool {
+        global $DB;
+        if (!self::$stoodby) {
+            return false;
+        }
+        $id = (int) $DB->get_field('block_feedback_tracker_sub', 'id', [
+            'cmid' => $cmid,
+            'userid' => $userid,
+            'attemptnumber' => $attemptnumber,
+            'iscurrent' => 1,
+        ]);
+        if (!isset(self::$stoodby[$id])) {
+            return false;
+        }
+        unset(self::$stoodby[$id]);
+        $DB->update_record('block_feedback_tracker_sub', (object) [
+            'id' => $id, 'timegraded' => null, 'timemarked' => null, 'timereleased' => null, 'timeclosed' => null,
+            'closedsource' => null,
+        ]);
+        return true;
+    }
+
+    /**
+     * The mark a row keeps: the one that answered it, or the one it still waits to see replaced.
+     *
+     * Nothing is kept for an activity without a numeric grade unless an earlier
+     * answer is known, because opening the grading form creates a grade row
+     * there that looks like an answer.
+     *
+     * @param \stdClass $assign The {assign} row.
+     * @param \stdClass|null $grade The {assign_grades} row, or null.
+     * @param array $state The state from {@see grading_state::resolve()}.
+     * @param bool $isgradable Whether the activity carries a numeric mark.
+     * @param \stdClass|null $earlier The row that holds the mark the hand-in found, or null.
+     * @return array markvalue and markmax, both null when there is no mark to keep.
+     */
+    private static function mark_to_keep(
+        \stdClass $assign,
+        ?\stdClass $grade,
+        array $state,
+        bool $isgradable,
+        ?\stdClass $earlier
+    ): array {
+        $isknown = $state['markbelongs'] || $isgradable || ($earlier !== null && $earlier->markvalue !== null);
+        if (!$state['hasmark'] || !$isknown) {
+            return ['markvalue' => null, 'markmax' => null];
+        }
+        return ['markvalue' => $grade->grade ?? grading_state::NO_MARK, 'markmax' => (int) $assign->grade];
     }
 
     /**
@@ -1246,9 +1416,9 @@ class submission_ledger {
             'iteminstance' => (int) $assign->id,
             'userid' => $userid,
             'attemptnumber' => $attemptnumber,
-            'cycle' => 0,
             'timesubmitted' => 0,
             'timemarked' => null,
+            'markvalue' => null,
         ]]);
         $slots = $progress[$subid]['slots'] ?? [];
 
@@ -2349,7 +2519,8 @@ class submission_ledger {
     }
 
     /**
-     * Drop the per-request memos (grader filter and allocation-table probe).
+     * Drop the per-request memos (grader filter, allocation-table probe, states that left the marking open and rows
+     * answered by a mark they had).
      * Called by tests and by long-running tasks such as reconcile_ledger.
      *
      * @return void
@@ -2357,5 +2528,7 @@ class submission_ledger {
     public static function reset_memos(): void {
         self::$skipsubmittermemo = [];
         self::$hasallocationtable = null;
+        self::$leftopen = [];
+        self::$stoodby = [];
     }
 }

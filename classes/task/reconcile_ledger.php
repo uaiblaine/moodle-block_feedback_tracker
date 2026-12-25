@@ -750,7 +750,10 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * disagrees with the writer would dispatch the same repair on every tick.
      * That includes its grade type "None" branch (`a.grade = 0`), where the
      * grade value is never read: core stores -1 on such a grading, so a value
-     * test would select every marked row of the activity on every pass.
+     * test would select every marked row of the activity on every pass. A grade
+     * row nobody signed answers nothing. Two kinds of row the date of the mark
+     * says nothing about are left out in PHP, by the writer's own tests
+     * ({@see self::is_settled()}).
      *
      * @param array $processable Course ids in scope.
      * @param int $batch Window size.
@@ -766,7 +769,9 @@ class reconcile_ledger extends \core\task\scheduled_task {
             $this->ledger_window("AND l.iscurrent = 1 AND l.courseid $csql", $cparams, $batch),
             $this->repair_probe(
                 "SELECT l.id AS subid, l.cmid, l.courseid, l.userid, l.groupid,
-                        l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam
+                        l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam,
+                        l.timesubmitted, l.timemarked, l.markvalue, l.markmax, a.markingworkflow, a.grade AS maxgrade,
+                        g.grade AS livegrade, g.timemodified AS livedate
                    FROM {block_feedback_tracker_sub} l
                    JOIN {course_modules} cm ON cm.id = l.cmid
                    JOIN {modules} m ON m.id = cm.module AND m.name = :modname
@@ -780,15 +785,16 @@ class reconcile_ledger extends \core\task\scheduled_task {
                          (l.timemarked IS NULL
                           AND g.id IS NOT NULL
                           AND g.timemodified > l.timesubmitted
-                          AND (a.grade = 0 OR (g.grade IS NOT NULL AND g.grade >= 0)))
+                          AND (a.grade = 0 OR (g.grade IS NOT NULL AND g.grade >= 0))
+                          AND g.grader <> :nograder)
                       OR (l.timemarked IS NOT NULL
                           AND (g.id IS NULL
                                OR g.timemodified <= l.timesubmitted
                                OR (a.grade <> 0 AND (g.grade IS NULL OR g.grade < 0))))
                     )
                ORDER BY l.id ASC",
-                ['modname' => 'assign'],
-                static fn(\stdClass $row): bool => self::writer_agrees($row)
+                ['modname' => 'assign', 'nograder' => grading_state::NO_GRADER],
+                static fn(\stdClass $row): bool => !self::is_settled($row) && self::writer_agrees($row)
             )
         );
         $this->flush_repairs($key);
@@ -1024,6 +1030,20 @@ class reconcile_ledger extends \core\task\scheduled_task {
         );
         $this->flush_repairs($key);
         return $acted;
+    }
+
+    /**
+     * Whether a row probed for its grade is as the writer would leave it, whatever the date of its mark says: it waits
+     * with the mark its hand-in found, or its state alone answered it.
+     *
+     * @param \stdClass $row A probe row of {@see self::sweep_grade_divergence()}.
+     * @return bool
+     */
+    private static function is_settled(\stdClass $row): bool {
+        $assign = (object) ['markingworkflow' => $row->markingworkflow, 'grade' => $row->maxgrade];
+        $grade = (object) ['grade' => $row->livegrade, 'timemodified' => $row->livedate];
+        return grading_state::is_restamped($assign, $grade, $row)
+            || grading_state::is_answered_by_its_state($assign, $grade, $row);
     }
 
     /**

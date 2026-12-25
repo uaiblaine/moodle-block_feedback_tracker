@@ -1,1 +1,1 @@
-s/\n +OR \(\$row\.cycle = 0 AND \{\$prefix\}r\.timemodified > \$row\.timesubmitted\)//;
+s/\n +OR \(\$row\.markvalue IS NULL AND \{\$prefix\}r\.timemodified > \$row\.timesubmitted\)//;

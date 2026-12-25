@@ -40,6 +40,11 @@ namespace block_feedback_tracker\local\sla;
  * `s.timemodified >= g.timemodified` clause of
  * {@see \assign::count_submissions_need_grading()}, but compared with the
  * cycle's frozen hand-in time rather than the live, mutable submission row.
+ *
+ * It parts from core where only the date moved: under marking workflow core
+ * dates the old mark again when a marker is allocated, when one of several
+ * markers marks and when the state changes. {@see self::is_restamped()} tells
+ * such a mark by its value.
  */
 final class grading_state {
     /** Marking-workflow state in which the grade is visible to the student. */
@@ -47,6 +52,23 @@ final class grading_state {
 
     /** Marking-workflow state assumed when no flag row exists yet. */
     public const WORKFLOW_NOTMARKED = 'notmarked';
+
+    /** Marking-workflow state, "Marking completed": from here on the marking is done. */
+    private const WORKFLOW_MARKED = 'readyforreview';
+
+    /** @var string[] The marking-workflow states in the order the work goes through them. */
+    private const WORKFLOW_ORDER = [
+        self::WORKFLOW_NOTMARKED, 'inmarking', self::WORKFLOW_MARKED, 'inreview', 'readyforrelease', self::WORKFLOW_RELEASED,
+    ];
+
+    /** @var float Two marks nearer than this are one: {assign_grades}.grade keeps five decimals. */
+    private const SAME_MARK = 0.00001;
+
+    /** The value of a grade row without a numeric mark. Mirrors ASSIGN_GRADE_NOT_SET. */
+    public const NO_MARK = -1;
+
+    /** The grader of a grade row nobody signed: the empty row core creates. */
+    public const NO_GRADER = -1;
 
     /** Core grading status: a real mark exists. Mirrors ASSIGN_GRADING_STATUS_GRADED. */
     public const STATUS_GRADED = 'graded';
@@ -64,11 +86,13 @@ final class grading_state {
      * `gradestate` (string, core's own status verbatim) and `usesworkflow`
      * (bool).
      *
-     * @param \stdClass $assign An {assign} row; only `markingworkflow` is read.
+     * @param \stdClass $assign An {assign} row; `markingworkflow` and `grade` are read.
      * @param \stdClass|null $grade An {assign_grades} row for this attempt, or null.
      * @param \stdClass|null $flags An {assign_user_flags} row for this user, or null.
      * @param int $timesubmitted This cycle's frozen hand-in time.
      * @param bool $isgradable Whether the activity can carry a numeric mark at all.
+     * @param \stdClass|null $earlier What holds the mark the hand-in found ({@see self::is_restamped()}), or null when
+     *                                none is known or somebody has stood by it since.
      * @return array Resolved state; see the description for the shape.
      */
     public static function resolve(
@@ -76,7 +100,8 @@ final class grading_state {
         ?\stdClass $grade,
         ?\stdClass $flags,
         int $timesubmitted,
-        bool $isgradable
+        bool $isgradable,
+        ?\stdClass $earlier = null
     ): array {
         $gradetime = $grade !== null ? (int) $grade->timemodified : 0;
 
@@ -101,17 +126,14 @@ final class grading_state {
             $hasmark = $grade !== null && $gradetime > 0;
             $markbelongs = $hasmark && $gradetime > $timesubmitted;
         }
+        if ($markbelongs && $earlier !== null && self::is_restamped($assign, $grade, $earlier)) {
+            $markbelongs = false;
+        }
 
         /* Under marking workflow the student sees nothing until the state is
          * released, so the cycle closes on release, not on marking. Mirrors
-         * the workflow branch of get_grading_status(), including reading an
-         * empty workflowstate (how core seeds the flags row) as notmarked. */
-        $workflow = null;
-        if (!empty($assign->markingworkflow)) {
-            $workflow = ($flags !== null && !empty($flags->workflowstate))
-                ? (string) $flags->workflowstate
-                : self::WORKFLOW_NOTMARKED;
-        }
+         * the workflow branch of get_grading_status(). */
+        $workflow = self::workflow_state($assign, $flags);
         $isreleased = $workflow === null || $workflow === self::WORKFLOW_RELEASED;
 
         if ($workflow !== null) {
@@ -129,6 +151,130 @@ final class grading_state {
             'gradestate' => $gradestate,
             'usesworkflow' => $workflow !== null,
         ];
+    }
+
+    /**
+     * The marking-workflow state of a student's work.
+     *
+     * @param \stdClass $assign An {assign} row; only `markingworkflow` is read.
+     * @param \stdClass|null $flags The student's {assign_user_flags} row, or null.
+     * @return string|null Null when the activity uses no marking workflow. An empty state, as core seeds the flags row,
+     *                     reads as notmarked.
+     */
+    public static function workflow_state(\stdClass $assign, ?\stdClass $flags): ?string {
+        if (empty($assign->markingworkflow)) {
+            return null;
+        }
+        return $flags !== null && !empty($flags->workflowstate) ? (string) $flags->workflowstate : self::WORKFLOW_NOTMARKED;
+    }
+
+    /**
+     * Whether waiting work has only the mark its hand-in found, whatever that mark's date.
+     *
+     * The date alone tells a new mark only without marking workflow: there core
+     * moves it when a grader saves. Under workflow it moves for reasons that
+     * mark nothing, so the value decides.
+     *
+     * @param \stdClass $assign An {assign} row; `markingworkflow` and `grade`, its maximum, are read.
+     * @param \stdClass $grade The {assign_grades} row; only `grade` is read.
+     * @param \stdClass $row What the ledger holds: `timemarked` (set once the work was marked for this hand-in),
+     *                       `markvalue` (null when no earlier mark is known) and `markmax`.
+     * @return bool
+     */
+    public static function is_restamped(\stdClass $assign, \stdClass $grade, \stdClass $row): bool {
+        return $row->timemarked === null && self::is_mark_kept($assign, $grade, $row);
+    }
+
+    /**
+     * Whether answered work has an answer that its workflow state alone gave, with no grade saved.
+     *
+     * The grading form saves none when an activity without a numeric grade is
+     * released with its comment untouched. The grade row then keeps a date from
+     * before the hand-in, which takes nothing back while the mark stands.
+     *
+     * @param \stdClass $assign An {assign} row; `markingworkflow` and `grade`, its maximum, are read.
+     * @param \stdClass $grade The {assign_grades} row; `grade` and `timemodified` are read, both null when there is none.
+     * @param \stdClass $row What the ledger holds: `timesubmitted`, `timemarked`, `markvalue` and `markmax`.
+     * @return bool
+     */
+    public static function is_answered_by_its_state(\stdClass $assign, \stdClass $grade, \stdClass $row): bool {
+        return $row->timemarked !== null
+            && $grade->timemodified !== null
+            && (int) $grade->timemodified <= (int) $row->timesubmitted
+            && self::is_mark_kept($assign, $grade, $row);
+    }
+
+    /**
+     * Whether a grade row still holds the mark the ledger knows, in an activity with marking workflow.
+     *
+     * A mark is the same when its number is, or its share of the maximum, since
+     * a new maximum may keep one or the other.
+     *
+     * @param \stdClass $assign An {assign} row; `markingworkflow` and `grade`, its maximum, are read.
+     * @param \stdClass $grade The {assign_grades} row; only `grade` is read.
+     * @param \stdClass $row What the ledger holds: `markvalue` (null when no mark is known) and `markmax`.
+     * @return bool
+     */
+    private static function is_mark_kept(\stdClass $assign, \stdClass $grade, \stdClass $row): bool {
+        if (empty($assign->markingworkflow) || $row->markvalue === null) {
+            return false;
+        }
+        $earlier = (float) $row->markvalue;
+        $now = (float) ($grade->grade ?? self::NO_MARK);
+        if (abs($earlier - $now) < self::SAME_MARK) {
+            return true;
+        }
+        $oldmax = (float) $row->markmax;
+        $newmax = (float) $assign->grade;
+        return $oldmax > 0.0 && $newmax > 0.0 && abs($earlier * $newmax / $oldmax - $now) < self::SAME_MARK;
+    }
+
+    /**
+     * Whether a change of marking-workflow state says the work is still to be marked: it starts the marking, or sends
+     * the work back.
+     *
+     * @param string|null $before What the ledger had recorded; not always a state, since a row may be older than the
+     *                            activity's marking workflow.
+     * @param string $after
+     * @return bool False when the state did not change, or the one before is not known.
+     */
+    public static function leaves_marking_open(?string $before, string $after): bool {
+        return $before !== $after
+            && in_array($before, self::WORKFLOW_ORDER, true)
+            && (self::is_before_marking($after) || self::rank($after) < self::rank($before));
+    }
+
+    /**
+     * Whether a marking-workflow state says the work is still to be marked.
+     *
+     * @param string $state
+     * @return bool
+     */
+    public static function is_before_marking(string $state): bool {
+        return self::rank($state) < self::rank(self::WORKFLOW_MARKED);
+    }
+
+    /**
+     * Whether a marking-workflow state is one the work reaches after its marking.
+     *
+     * "Marking completed" is not: core sets it by itself, from the markers' own
+     * marks, with the student's grade untouched.
+     *
+     * @param string $state
+     * @return bool
+     */
+    public static function is_past_marking(string $state): bool {
+        return self::rank($state) > self::rank(self::WORKFLOW_MARKED);
+    }
+
+    /**
+     * The place of a marking-workflow state in the order the work goes through them.
+     *
+     * @param string|null $state
+     * @return int 0 for a state core does not define.
+     */
+    private static function rank(?string $state): int {
+        return (int) array_search($state, self::WORKFLOW_ORDER, true);
     }
 
     /**

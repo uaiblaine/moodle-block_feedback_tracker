@@ -140,5 +140,46 @@ function xmldb_block_feedback_tracker_upgrade($oldversion) {
         upgrade_block_savepoint(true, 2026042025, 'feedback_tracker');
     }
 
+    if ($oldversion < 2026042028) {
+        /* The mark each cycle was answered with, or found when its work was
+         * handed in again. Core gives an old mark a new date with nobody
+         * marking, so the value is what tells them apart. */
+        $table = new xmldb_table('block_feedback_tracker_sub');
+        $fields = [
+            new xmldb_field('markvalue', XMLDB_TYPE_NUMBER, '10, 5', null, null, null, null, 'timemarked'),
+            new xmldb_field('markmax', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'markvalue'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        /* Work waiting now with an earlier mark still dated before it. A row
+         * whose mark is later is left unknown: nothing tells any more whether
+         * it was given or only dated again. */
+        $DB->execute(
+            "UPDATE {block_feedback_tracker_sub}
+                SET markvalue = (SELECT g.grade
+                                   FROM {assign_grades} g
+                                  WHERE g.assignment = {block_feedback_tracker_sub}.iteminstance
+                                    AND g.userid = {block_feedback_tracker_sub}.userid
+                                    AND g.attemptnumber = {block_feedback_tracker_sub}.attemptnumber),
+                    markmax = (SELECT a.grade
+                                 FROM {assign} a
+                                WHERE a.id = {block_feedback_tracker_sub}.iteminstance)
+              WHERE timemarked IS NULL
+                AND EXISTS (SELECT 1
+                              FROM {assign_grades} e
+                             WHERE e.assignment = {block_feedback_tracker_sub}.iteminstance
+                               AND e.userid = {block_feedback_tracker_sub}.userid
+                               AND e.attemptnumber = {block_feedback_tracker_sub}.attemptnumber
+                               AND e.grade >= 0
+                               AND e.timemodified <= {block_feedback_tracker_sub}.timesubmitted)"
+        );
+
+        upgrade_block_savepoint(true, 2026042028, 'feedback_tracker');
+    }
+
     return true;
 }

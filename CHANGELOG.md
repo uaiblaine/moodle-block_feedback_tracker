@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The corrections and improvements of the Moodle 5.3 branch since its last release, for this version of Moodle: students
 stay anonymous under anonymous marking, activities closed to a teacher stay closed in the lists, and the class figures,
-the calendar and the nightly retention do what they say (version `2026042027`).
+the calendar and the nightly retention do what they say (version `2026042028`).
 
 Releases are named with four numbers from now on: this one follows `v5.2-r4`.
 
@@ -75,6 +75,22 @@ Releases are named with four numbers from now on: this one follows `v5.2-r4`.
 - The Portuguese texts use one word for each person (estudante, avaliador) and no developer English.
 
 ### Fixed
+- **Work handed in again no longer counts as answered when nobody marked it.** On an activity with marking workflow, Moodle
+  gives the old mark a new date when quick grading allocates a marker or takes a marker's own mark, and when the workflow
+  state changes. The plugin took that date for an answer and the work left every list. It now waits for a new mark, for a
+  teacher to save the same mark again, or for the mark to be released again. Moving the state back, or to *In marking*, with
+  the mark untouched is not an answer. This also covers a student's new team.
+    - With several markers, a marker who saves the agreed grade as it was answers the work once every marker has marked the
+      new hand-in. Before that, Moodle 5.2 reports the save exactly as it reports a marker's own mark.
+    - Work whose earlier mark is older than the plugin's first record of it keeps its *Graded - resubmitted* label and its
+      line of progress when Moodle gives that mark a new date.
+    - A grade typed into the gradebook for such work counts at once instead of at the next reconciliation.
+    - Records closed this way before this version stay as they are. Response times of work answered from now on may be
+      longer, because they run until the work is marked.
+    - Under anonymous marking Moodle does not report a saved grade. A mark kept as it was then ends the wait when the work
+      moves on to *In review*, *Ready for release* or *Released*.
+- On an activity without a numeric grade, opening the grading form no longer answers the work, nor does setting *Not marked*
+  or *In marking* in a batch. The later states do.
 - **Work handed in again returns to its marker's "Grade now" list.** On an activity with marker allocation, a student who
   handed in again within the same attempt, after the grade, was on nobody's list: the allocated marker's because the attempt
   already had a grade, the other teachers' because the student has a marker. An old grade no longer takes new work off the
@@ -94,9 +110,8 @@ Releases are named with four numbers from now on: this one follows `v5.2-r4`.
 - **Grading a student's new team no longer rewrites the answer their old team got.** The old answer stays as it was
   recorded. The new team's work gets a record of its own when it is handed in after that answer, when a grader gives the
   student a new mark (the grade history tells it by its value or its grader), or when the mark is taken back. When the
-  new team handed in after the old answer, releasing the old mark counts as its answer, and so does any other action that
-  renews that mark's date, such as allocating a marker in quick grading, as in the assignment itself. A grade typed into
-  the gradebook for the old team does not. Records rewritten before this version stay as they are.
+  new team handed in after the old answer, releasing the old mark counts as its answer, as in the assignment itself. A
+  grade typed into the gradebook for the old team does not. Records rewritten before this version stay as they are.
 - **Releases and gradebook grades reach every member of a team.** They were missed for the members who had not saved the
   team's work themselves, until the reconciler found them. A student who joins a team that has handed in waits from its
   hand-in like the other members, not from its last edit.
@@ -137,8 +152,12 @@ Releases are named with four numbers from now on: this one follows `v5.2-r4`.
 - The *Show perceived (wall-clock) time* setting: nothing read it.
 
 ### Upgrade
-- No table changes. Two steps: `2026042024` has recent graded work measured again where holidays or recesses are set not
-  to pause the clock, and `2026042025` removes the stored value of the setting above.
+- Three steps. `2026042024` has recent graded work measured again where holidays or recesses are set not to pause the clock.
+  `2026042025` removes the stored value of the setting above. `2026042028` adds two columns to
+  `block_feedback_tracker_sub`, `markvalue` and `markmax`: the mark that answered the work, or the one it had when it was
+  handed in again, and the activity's maximum at that time. It fills them for waiting work whose mark is not dated after
+  its hand-in. They are in the course backup (when the ledger is included) and in the student's data export. Nothing shows
+  them.
 
 ## [v5.2-r4] - 2026-11-02
 
