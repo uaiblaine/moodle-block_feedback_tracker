@@ -1,1 +1,1 @@
-s/\$stoodat = \$movedonat \?\? \(\$calculated \? null : \$savedat\);/\$stoodat = \$calculated ? null : (\$movedonat ?? \$savedat);/;
+s/\$stoodat = \$movedonat \?\? \(\$calculated && \$isgradable \? null : \$savedat\);/\$stoodat = \$calculated && \$isgradable ? null : (\$movedonat ?? \$savedat);/;

@@ -455,7 +455,7 @@ class submission_ledger {
         /* An agreed grade core calculated from the marks of an earlier hand-in is
          * no mark for this one, whatever its value and its date. */
         $calculated = ($existing === null || $existing->timemarked === null)
-            && self::is_agreed_from_old_marks($grade, $timesubmitted);
+            && self::is_agreed_from_old_marks($assign, $grade, $timesubmitted);
         if ($calculated) {
             $grade = clone $grade;
             $grade->timemodified = $timesubmitted;
@@ -480,8 +480,9 @@ class submission_ledger {
          * The date of the grade row does not say when, because core reports the
          * state before it saves the grade, and the row may still carry the date
          * of an allocation. Saving is not enough for a grade core calculated: it
-         * saves such a grade by itself. */
-        $stoodat = $movedonat ?? ($calculated ? null : $savedat);
+         * saves such a grade by itself. Without a numeric grade there is nothing
+         * to calculate, and an unsigned save is that of an imported comment. */
+        $stoodat = $movedonat ?? ($calculated && $isgradable ? null : $savedat);
         $stands = $stoodat !== null
             && $state['hasmark']
             && !$state['markbelongs']
@@ -901,17 +902,22 @@ class submission_ledger {
      * Core calculates and saves it again when the order of the markers, the
      * method or an optional marker changes, and in bulk from the activity
      * settings. It signs such a grade with no grader, as it does the empty row
-     * it creates when somebody opens the grading form.
+     * it creates when somebody opens the grading form. Without marking workflow
+     * it calculates none and an empty row keeps its date, so there an unsigned
+     * row with a later date is an answer: a comment imported with the offline
+     * grading worksheet.
      *
      * The reconciler's sweep of grades makes the same test in SQL.
      *
+     * @param \stdClass $assign The {assign} row; only `markingworkflow` is read.
      * @param \stdClass|null $grade The {assign_grades} row, or null.
      * @param int $timesubmitted The hand-in.
      * @return bool
      */
-    private static function is_agreed_from_old_marks(?\stdClass $grade, int $timesubmitted): bool {
+    private static function is_agreed_from_old_marks(\stdClass $assign, ?\stdClass $grade, int $timesubmitted): bool {
         global $DB;
         return $grade !== null
+            && !empty($assign->markingworkflow)
             && (int) $grade->timemodified > $timesubmitted
             && (int) $grade->grader === grading_state::NO_GRADER
             && !$DB->record_exists_select(

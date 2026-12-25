@@ -1,1 +1,1 @@
-s/\(\$calculated \? null : \$savedat\)/\$savedat/;
+s/\(\$calculated && \$isgradable \? null : \$savedat\)/\$savedat/;

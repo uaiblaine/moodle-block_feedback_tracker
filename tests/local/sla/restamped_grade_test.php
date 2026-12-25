@@ -671,6 +671,78 @@ final class restamped_grade_test extends \advanced_testcase {
     }
 
     /**
+     * Activities whose comments come with the offline grading worksheet.
+     *
+     * @return array
+     */
+    public static function worksheet_activities(): array {
+        return [
+            'without marking workflow' => [['markingworkflow' => 0, 'markingallocation' => 0]],
+            'with marking workflow' => [[]],
+        ];
+    }
+
+    /**
+     * Comments imported with the offline grading worksheet answer an activity without a numeric grade, although core
+     * leaves the grade row unsigned.
+     *
+     * @param array $settings
+     * @return void
+     */
+    #[DataProvider('worksheet_activities')]
+    public function test_comments_from_the_offline_worksheet_answer(array $settings): void {
+        global $DB;
+        $this->build($settings + ['grade' => 0, 'assignfeedback_offline_enabled' => 1]);
+        $this->activity()->get_user_grade((int) $this->student->id, true);
+        $this->write();
+        $this->assertNull($this->row()->timegraded, 'Control: opening the grading form answers nothing.');
+
+        $this->import_comment('Read');
+
+        $grade = $DB->get_record('assign_grades', ['userid' => $this->student->id], '*', MUST_EXIST);
+        $this->assertSame('Read', $DB->get_field('assignfeedback_comments', 'commenttext', ['grade' => $grade->id]));
+        $this->assertSame(grading_state::NO_GRADER, (int) $grade->grader, 'Precondition: core left it unsigned.');
+        $this->assertNotNull($this->row()->timegraded);
+        $this->assertSame(0, $this->repairs());
+        $this->write();
+        $this->assertNotNull($this->row()->timegraded, 'It stays answered.');
+    }
+
+    /**
+     * Without marking workflow the date of an unsigned row answers with its event lost too.
+     *
+     * @return void
+     */
+    public function test_an_unsigned_row_answers_by_its_date_without_marking_workflow(): void {
+        global $DB;
+        $this->build(['grade' => 0, 'markingworkflow' => 0, 'markingallocation' => 0]);
+        $this->activity()->get_user_grade((int) $this->student->id, true);
+        $this->write();
+        $DB->set_field('assign_grades', 'timemodified', time(), ['userid' => $this->student->id]);
+
+        $this->assertSame(1, $this->repairs());
+        $this->assertNotNull($this->row()->timegraded);
+        $this->assertSame(0, $this->repairs());
+    }
+
+    /**
+     * A batch that names the state the work is in already saves the unsigned row of ungraded work, and answers nothing.
+     *
+     * @return void
+     */
+    public function test_a_batch_state_answers_no_ungraded_work(): void {
+        $this->build(['grade' => 0]);
+        $this->act('batch', 'inmarking');
+        $this->assertNull($this->row()->timegraded);
+        $this->in_a_new_request();
+
+        $this->act('batch', 'inmarking');
+
+        $this->assertNull($this->row()->timegraded);
+        $this->assertSame(0, $this->repairs());
+    }
+
+    /**
      * A grade typed in the gradebook after the old mark got its new date answers at once, not at the next reconcile.
      *
      * @return void
@@ -1026,6 +1098,40 @@ final class restamped_grade_test extends \advanced_testcase {
         ];
         $result = $this->activity()->testable_process_save_quick_grades($post);
         $this->assertSame(get_string('quickgradingchangessaved', 'assign'), $result, 'Precondition: the table was saved.');
+    }
+
+    /**
+     * Import a worksheet that holds a comment for the student, as the offline grading page does.
+     *
+     * @param string $comment
+     * @return void
+     */
+    private function import_comment(string $comment): void {
+        global $CFG, $PAGE, $USER;
+        require_once($CFG->dirroot . '/mod/assign/feedback/offline/importgradeslib.php');
+        require_once($CFG->libdir . '/csvlib.class.php');
+        $assign = $this->activity();
+        $headers = [
+            get_string('recordid', 'assign'), get_string('gradenoun'), get_string('lastmodifiedgrade', 'assign'),
+            get_string('pluginname', 'assignfeedback_comments'),
+        ];
+        $row = [
+            get_string('hiddenuser', 'assign') . $assign->get_uniqueid_for_user((int) $this->student->id), '',
+            userdate(time()), $comment,
+        ];
+        $draft = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id, 'component' => 'user', 'filearea' => 'draft',
+            'itemid' => $draft, 'filepath' => '/', 'filename' => 'worksheet.csv',
+        ], '"' . implode('","', $headers) . "\"\n\"" . implode('","', $row) . "\"\n");
+        $_POST['sesskey'] = sesskey();
+        $PAGE->set_url('/mod/assign/view.php', ['id' => $this->cm->id]);
+        $assign->get_feedback_plugin_by_type('offline')->process_import_grades(
+            $draft,
+            \csv_import_reader::get_new_iid('assignfeedback_offline'),
+            true
+        );
+        unset($_POST['sesskey']);
     }
 
     /**

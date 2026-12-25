@@ -836,6 +836,9 @@ history of overrides and extensions.
   A new caller of the writer passes `$savedat` or `$movedonat` only for a fact core reported about
   that student. They differ on a calculated grade: core saves one by itself, so saving it says
   nothing, while moving the work past its marking (a release above all) answers with it.
+- **A grade row with no grader (-1) is not always core's own.** The offline worksheet imports comments
+  without signing them, the only answer an activity with grade type None may get. So the unsigned
+  test applies under marking workflow only, and a reported save of an ungraded activity counts there too.
 - **An old mark somebody stands by answers when they do**, not at the date of the grade row: at the
   state event that row may still carry the date of an allocation made days before. The form may save
   no grade at all then (grade type None, comment untouched): `is_answered_by_its_state()` keeps that
