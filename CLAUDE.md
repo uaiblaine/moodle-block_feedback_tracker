@@ -816,9 +816,9 @@ history of overrides and extensions.
   reconciler's selectors all ask `team_cycles`. A new selector over team rows asks it too, or
   it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
   statements per row, so it runs through `keep_in_time()`, which stops inside the window.
-- **`assign_grades.timemodified` does not say when a mark was given.** Core restamps it on a
-  release, a workflow change and a save of the grading form or of quick grading over a mark, a
-  marker allocated there included (not by the batch operation). For work handed in *before* the old
+- **`assign_grades.timemodified` does not say when a mark was given.** Core also
+  restamps it with the mark untouched: on a release, a workflow change made in bulk and a marker
+  allocated in quick grading, for instance (the batch allocation does not). For work handed in *before* the old
   team's answer the grade history decides whether a grader gave a new mark, by value and
   grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
   grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
