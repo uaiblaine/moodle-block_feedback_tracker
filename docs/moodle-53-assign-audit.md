@@ -407,7 +407,9 @@ active slot for the student and the viewer's own mark not complete. The rule is 
 top N of the viewer's own queue. A teacher with no slot no longer sees those rows; rows
 awaiting allocation or the agreed grade stay in the course views. The same holds on a single-marker activity with marker allocation, where only the
 allocated marker sees the row until the grade exists; a student with no active allocation is
-the coordinator's queue and stays listed for every teacher. Needs no table, so it
+the coordinator's queue and stays listed for every teacher. Since `2026100529` only what was
+marked for the row's hand-in counts: core keeps marks per attempt, so work handed in again would
+otherwise be on nobody's list. Needs no table, so it
 ships before the per-slot work. Tests: the owner's example, an enabled optional slot, a
 single-marker control, and agreement with `for_rows()`.
 

@@ -50,8 +50,8 @@ use block_feedback_tracker\local\sla\group_access;
  * when it is pending for them as a marker, or when it is nobody's yet
  * ({@see \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql()}):
  * the student has no active allocation (the coordinator's queue, every teacher
- * sees it), or the viewer holds an active slot, their own mark is not complete
- * and no agreed grade exists. So a teacher with no slot no longer sees an
+ * sees it), or the viewer holds an active slot, and neither their own mark nor
+ * an agreed grade answers the hand-in. So a teacher with no slot no longer sees an
  * allocated student's row here, whether the activity has one marker or several,
  * and "awaiting agreed grade" rows, which belong to no marker, stay in the
  * course views (pending report, drill-down), which list every pending row with
@@ -148,12 +148,7 @@ class get_grader_priority_list extends external_api {
         }
         /* Marker allocation: only what is pending for the viewer as a marker, decided in
          * the SQL so the LIMIT below takes the top N of the viewer's own queue. */
-        [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql(
-            $userid,
-            'sub.iteminstance',
-            'sub.userid',
-            'sub.attemptnumber'
-        );
+        [$pendsql, $pendparams] = \block_feedback_tracker\local\sla\marking_progress::pending_for_viewer_sql($userid, 'sub');
         $where .= ' AND ' . $pendsql;
         $sqlparams += $pendparams;
         $usedays = \block_feedback_tracker\local\sla\bucket::use_day_thresholds();

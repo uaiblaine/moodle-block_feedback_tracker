@@ -275,15 +275,15 @@ class get_pending_submissions extends external_api {
             ),
             'markers_completed' => new external_value(
                 PARAM_INT,
-                'Under multiple marking, the allocated markers whose own mark is complete (Marking completed with '
-                    . 'a mark); 0 otherwise'
+                'Under multiple marking, the allocated markers whose own mark for this hand-in is complete '
+                    . '(Marking completed with a mark); 0 otherwise'
             ),
             'marking_wait' => new external_value(
                 PARAM_ALPHA,
                 'Under multiple marking, what the submission waits for: markers (some allocated marker has not '
                     . 'completed), allocation (a required marker slot is empty), agreed (every expected mark is '
-                    . 'complete and no agreed grade exists yet), none (the agreed grade exists); empty when the '
-                    . 'activity does not use multiple marking, and on graded and draft rows'
+                    . 'complete and no agreed grade exists yet), none (this hand-in has its agreed grade); empty when '
+                    . 'the activity does not use multiple marking, and on graded and draft rows'
             ),
         ]);
     }
