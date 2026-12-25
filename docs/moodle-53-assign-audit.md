@@ -536,7 +536,8 @@ every row:
 Decided by the owner: a release and a mark saved again answer the hand-in; an allocation, one marker's own mark and a state
 moved back do not. Order of the events, which the rule depends on: the form and quick grading fire `workflow_state_updated`
 (only when it changed), `user_graded`, `submission_graded`; the batch action fires `user_graded`, `submission_graded`,
-`workflow_state_updated` (always). The rule and its reasons are in `CLAUDE.md`, "Rule dates freeze at close".
+`workflow_state_updated` (always). So at the state event of the first two the grade row still has its earlier date, which may
+be that of an allocation: the answer takes the event's time. The rule and its reasons are in `CLAUDE.md`, "Rule dates freeze at close".
 
 | Branch | What differs |
 |---|---|

@@ -1,1 +1,1 @@
-s/\$memberid === \$standsfor/\$standsfor > 0/;
+s/\$memberid === \$stoodfor \? \$stoodat : null/\$stoodat/;

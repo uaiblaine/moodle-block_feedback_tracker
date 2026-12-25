@@ -130,7 +130,7 @@ class observer {
         $grade = $DB->get_record(
             'assign_grades',
             ['id' => $gradeid],
-            'userid, attemptnumber'
+            'userid, attemptnumber, timemodified'
         );
         if (!$grade) {
             return;
@@ -140,7 +140,7 @@ class observer {
             (int) $grade->userid,
             (int) $grade->attemptnumber,
             null,
-            true
+            (int) $grade->timemodified
         );
         if ($subid === null) {
             return;
@@ -210,7 +210,7 @@ class observer {
             $attempt,
             $released ? $when : null,
             // Under anonymous marking this event is all core reports of a mark that stands.
-            grading_state::is_past_marking($newstate)
+            grading_state::is_past_marking($newstate) ? $when : null
         );
 
         if ($released) {

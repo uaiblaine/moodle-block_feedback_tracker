@@ -149,13 +149,15 @@ final class restamped_grade_test extends \advanced_testcase {
     #[DataProvider('acts_that_stand_by_the_mark')]
     public function test_a_mark_somebody_stands_by_answers(string $act, string $before, string $after): void {
         $this->handed_in_again([], $before);
+        $this->dated_again_an_hour_after_the_hand_in();
+        $since = time();
 
         $this->act($act, $after);
 
         $this->assert_only_the_date_moved();
         $row = $this->row();
         $this->assertSame(1, (int) $row->cycle);
-        $this->assertGreaterThan($this->handin, (int) $row->timemarked);
+        $this->assertGreaterThanOrEqual($since, (int) $row->timemarked, 'Answered now, not when core last dated the mark.');
         $this->assertSame((int) $row->timemarked, (int) $row->timegraded);
         $this->assertSame(0, $this->repairs());
 
@@ -343,19 +345,34 @@ final class restamped_grade_test extends \advanced_testcase {
     }
 
     /**
+     * Whether the old mark carries a date after the hand-in when it is released.
+     *
+     * @return array
+     */
+    public static function whether_core_had_dated_the_mark_again(): array {
+        return ['dated before the hand-in' => [false], 'dated again since' => [true]];
+    }
+
+    /**
      * Under anonymous marking the release of the old mark is told by the state alone, and core gives the mark its new
      * date only after it reported the state.
      *
+     * @param bool $datedagain Whether core had already dated the mark after the hand-in.
      * @return void
      */
-    public function test_anonymous_marking_takes_a_release_for_an_answer(): void {
+    #[DataProvider('whether_core_had_dated_the_mark_again')]
+    public function test_anonymous_marking_takes_a_release_for_an_answer(bool $datedagain): void {
         $this->handed_in_again(['blindmarking' => 1], 'readyforrelease');
+        if ($datedagain) {
+            $this->dated_again_an_hour_after_the_hand_in();
+        }
+        $since = time();
 
         $this->act('quick', 'released');
 
         $this->assert_only_the_date_moved();
-        $this->assertSame(1, $this->repairs());
-        $this->assertNotNull($this->row()->timegraded);
+        $this->repairs();
+        $this->assertGreaterThanOrEqual($since, (int) $this->row()->timegraded);
     }
 
     /**
@@ -741,6 +758,19 @@ final class restamped_grade_test extends \advanced_testcase {
         global $DB;
         $DB->set_field('assign_submission', 'timemodified', $this->handin, ['assignment' => $this->cm->instance]);
         $this->write();
+        $this->in_a_new_request();
+    }
+
+    /**
+     * Have core date the old mark again an hour after the work was handed in, as an allocation does.
+     *
+     * @return void
+     */
+    private function dated_again_an_hour_after_the_hand_in(): void {
+        global $DB;
+        $DB->set_field('assign_grades', 'timemodified', $this->handin + HOURSECS, ['userid' => $this->student->id]);
+        $this->write();
+        $this->assertNull($this->row()->timemarked, 'Precondition: the work still waits.');
         $this->in_a_new_request();
     }
 

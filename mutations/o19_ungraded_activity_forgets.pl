@@ -1,1 +1,1 @@
-s/\(\$isgradable \|\| \(\$earlier !== null && \$earlier->markvalue !== null\)\)/\$isgradable/;
+s/(\$isknown = \$state\[.markbelongs.\] \|\| \$isgradable) \|\| \(\$earlier !== null && \$earlier->markvalue !== null\);/$1;/;

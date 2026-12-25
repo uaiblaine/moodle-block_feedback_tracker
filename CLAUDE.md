@@ -833,7 +833,9 @@ history of overrides and extensions.
   average core makes a new agreed grade at the first new mark, which answers), an agreed grade
   calculated from the marks of the earlier hand-in, whatever its value (`is_agreed_from_old_marks()`,
   repeated in SQL by the divergence sweep), and a save that moves the state back or to `inmarking`.
-  A new caller of the writer passes `$stands` only for a fact core reported about that student.
+  A new caller of the writer passes `$stoodat` only for a fact core reported about that student.
+- **An old mark somebody stands by answers when they do**, not at the date of the grade row: at the
+  state event that row may still carry the date of an allocation made days before.
 - **The state and the save are two events of one request, in either order.** The form and quick
   grading report a changed state, then save (`$leftopen`); the batch action saves, then reports the
   state, changed or not (`$stoodby`, `take_back_batch_save()`). Both memos last one request.

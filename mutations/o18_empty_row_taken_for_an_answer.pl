@@ -1,1 +1,1 @@
-s/\$waits = !\$stands && \(.*?\);\n/\$waits = !\$stands;\n/;
+s/\$isknown = \$state\[.markbelongs.\].*?;\n/\$isknown = true;\n/;

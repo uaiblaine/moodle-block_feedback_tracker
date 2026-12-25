@@ -1,1 +1,1 @@
-s/(\(int\) \$grade->attemptnumber,\n\s+null,\n\s+)true/$1false/;
+s/(\(int\) \$grade->attemptnumber,\n\s+null,\n\s+)\(int\) \$grade->timemodified/$1null/;
