@@ -161,14 +161,16 @@ final class restamped_grade_test extends \advanced_testcase {
      */
     public function test_a_mark_somebody_stands_by_answers(string $act, string $before, string $after): void {
         $this->handed_in_again([], $before);
+        $since = time();
 
         $this->act($act, $after);
 
         $this->assert_only_the_date_moved();
         $row = $this->row();
         $this->assertSame(1, (int) $row->cycle);
-        $this->assertGreaterThan($this->handin, (int) $row->timemarked);
-        $this->assertSame((int) $row->timemarked, (int) $row->timegraded);
+        // The form reports a release before it saves, and the save may fall in the next second: the report is the answer.
+        $this->assertGreaterThanOrEqual($since, (int) $row->timegraded, 'Answered now, not when core last dated the mark.');
+        $this->assertLessThanOrEqual((int) $row->timemarked, (int) $row->timegraded);
         $this->assertSame(0, $this->repairs());
 
         $this->write();
