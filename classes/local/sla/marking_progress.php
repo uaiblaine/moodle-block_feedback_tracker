@@ -106,7 +106,7 @@ final class marking_progress {
      * - `wait`: one of the WAIT_* constants.
      *
      * @param array $rows Ledger rows; each needs id, iteminstance (the assign id), userid, attemptnumber,
-     *                    cycle, timesubmitted and timemarked. A timesubmitted of 0 reads the marks as core
+     *                    timesubmitted, timemarked and markvalue. A timesubmitted of 0 reads the marks as core
      *                    does, whatever hand-in they were for.
      * @return array Ledger row id => progress entry, for multi-marking rows only.
      */
@@ -252,7 +252,7 @@ final class marking_progress {
                                         AND {$prefix}r.attemptnumber = $row.attemptnumber
                                         AND {$prefix}r.grade >= 0
                                         AND ($row.timemarked IS NOT NULL
-                                             OR ($row.cycle = 0 AND {$prefix}r.timemodified > $row.timesubmitted)))))";
+                                             OR ($row.markvalue IS NULL AND {$prefix}r.timemodified > $row.timesubmitted)))))";
         return [$sql, [$prefix . 'slot' => $viewerid, $prefix . 'mark' => $viewerid]];
     }
 
@@ -444,11 +444,11 @@ final class marking_progress {
      * The ledger has said so when it stored `timemarked`, which the writer does
      * only for a mark later than the row's hand-in. The grade's own date is not
      * enough: core moves it, with the mark untouched, when the workflow state
-     * changes or a marker is saved in quick grading, so on work handed in again
-     * the earlier mark would pass for a new one. On the attempt's first cycle no
-     * earlier mark was recorded, and there the date is read too, because core
-     * reports no grading made under anonymous marking and the ledger learns of
-     * it hours later.
+     * changes or quick grading saves a marker or a marker's own mark, so on work
+     * handed in again the earlier mark would pass for a new one. Where the ledger
+     * knows of no earlier mark the date is read too, because core reports no
+     * grading made under anonymous marking and the ledger learns of it hours
+     * later.
      *
      * @param \stdClass $row The ledger row.
      * @param \stdClass|null $grade The attempt's grade row, null when none exists yet.
@@ -459,7 +459,67 @@ final class marking_progress {
             return false;
         }
         return $row->timemarked !== null
-            || ((int) $row->cycle === 0 && (int) $grade->timemodified > (int) $row->timesubmitted);
+            || ($row->markvalue === null && (int) $grade->timemodified > (int) $row->timesubmitted);
+    }
+
+    /**
+     * What a save of the student's grade says of the mark, when the mark's value did not change.
+     *
+     * Moodle 5.2 saves the agreed grade again, untouched and signed by that
+     * marker, when a marker enters their mark in quick grading (before it stores
+     * the mark) or sets their own workflow state in a batch (right after). So on
+     * a multi-marking activity a save signed by one of the student's markers
+     * counts only when the marks for this hand-in allow it:
+     * - manual: every mark the agreed grade waits for was in before the save. A
+     *   marker who only set their state to "Not marked" or "In marking" has given
+     *   none, though core dates their row again;
+     * - maximum and average: every marker has a mark, of any hand-in, which is
+     *   when core calculates the grade from the mark being saved. A state they
+     *   only set in a batch looks the same, and is taken back by the event that
+     *   follows.
+     *
+     * A new agreed grade answers by its value, whatever this says.
+     *
+     * @param int $cmid
+     * @param \stdClass $grade The {assign_grades} row just saved: id, assignment, userid, attemptnumber, grader and
+     *                         timemodified.
+     * @return string|null {@see submission_ledger::STANDS_SAVED}, null for a save of a marker's own mark.
+     */
+    public static function meaning_of_save(int $cmid, \stdClass $grade): ?string {
+        global $DB;
+
+        $assign = $DB->get_record(
+            'assign',
+            ['id' => $grade->assignment],
+            'id, markingworkflow, markingallocation, markercount, multimarkmethod'
+        );
+        if (!$assign || !self::uses_multiple_marking($assign)) {
+            return submission_ledger::STANDS_SAVED;
+        }
+        $student = ['assignment' => $grade->assignment, 'student' => $grade->userid];
+        $markers = $DB->get_fieldset('assign_allocated_marker', 'marker', $student);
+        if (!in_array((int) $grade->grader, array_map('intval', $markers), true)) {
+            return submission_ledger::STANDS_SAVED;
+        }
+        $marks = array_intersect_key(self::marks([$grade])[(int) $grade->id] ?? [], array_flip($markers));
+        if ((string) $assign->multimarkmethod !== 'manual') {
+            return count($marks) >= (int) $assign->markercount ? submission_ledger::STANDS_SAVED : null;
+        }
+        $handin = (int) $DB->get_field('block_feedback_tracker_sub', 'timesubmitted', [
+            'cmid' => $cmid,
+            'userid' => $grade->userid,
+            'attemptnumber' => $grade->attemptnumber,
+            'iscurrent' => 1,
+        ]);
+        $given = array_filter(
+            $marks,
+            static fn(\stdClass $mark): bool => (int) $mark->timemodified >= $handin
+                && !in_array($mark->workflowstate, ['notmarked', 'inmarking'], true)
+        );
+        $own = $given[(int) $grade->grader] ?? null;
+        // The two writes of one request can fall on either side of a second.
+        $before = $own !== null && (int) $own->timemodified < (int) $grade->timemodified - 1;
+        return $before && count($given) >= (int) $assign->markercount ? submission_ledger::STANDS_SAVED : null;
     }
 
     /**

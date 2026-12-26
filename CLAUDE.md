@@ -817,19 +817,56 @@ history of overrides and extensions.
   reconciler's selectors all ask `team_cycles`. A new selector over team rows asks it too, or
   it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
   statements per row, so it runs through `keep_in_time()`, which stops inside the window.
-- **`assign_grades.timemodified` does not say when a mark was given.** Core also
-  restamps it with the mark untouched: on a release, a workflow change made in bulk and a marker
-  allocated in quick grading, for instance (the batch allocation does not). For work handed in *before* the old
-  team's answer the grade history decides whether a grader gave a new mark, by value and
+- **`assign_grades.timemodified` does not say when a mark was given.** Under marking workflow core also
+  restamps it on a release, a workflow change and, in quick grading, a marker allocated or a marker's own mark
+  (the batch allocation and the marker's own page do not). So each row keeps the mark (`markvalue`, `markmax`): the
+  one that answered it, or, while `timemarked` is null, the one its hand-in found. `grading_state::is_restamped()` is
+  the one test of an old mark with a new date; the writer, the divergence sweep and `gradebook_changed()` ask it.
+- **What answers work handed in again** (owner decision, 2026-12-25; it was core's rule, the date
+  alone): another mark; the same mark, when core reports that somebody saved it
+  (`submission_graded`) or moved the work past its marking (`workflow_state_updated` to `inreview`
+  or later). Not an answer: an allocation, one marker's own mark (manual method; under maximum and
+  average core makes a new agreed grade at the first new mark, which answers), an empty grade row nobody signed
+  (`is_unsigned()`, repeated in SQL by the divergence sweep; the offline worksheet leaves one too when it stores comments,
+  so a save core reports makes it an answer, unless a batch state before the marking takes it back), and a save that moves the state back or to `inmarking`.
+  A new caller of the writer passes `$stands` only for a fact core reported about that student, with its reason (the
+  `STANDS_*` constants): work that moved past its marking is dated then, not by the grade row, and stands even on a row
+  nobody signed (a batch release without a numeric grade). The form may save no grade at all then (no numeric grade,
+  comment untouched): `is_answered_by_its_state()` keeps that answer, in the writer and in the divergence sweep.
+- **The state and the save are two events of one request, in either order.** The form and quick
+  grading report a changed state, then save (`$leftopen`); the batch action saves, then reports the
+  state, changed or not (`$stoodby`, `take_back_save()`), and so does a marker's own page when its save changes the
+  overall state. Both memos last one request, and only a save (`STANDS_SAVED`) is ever taken back.
+- **In 5.2 quick grading saves the grade for every row it touches, and `submission_graded` fires.** 5.3 saves it only when
+  the grade or the state changed, so these two exist on this branch alone:
+    - an allocation: `marker_updated` follows the save and takes it back (`marker_changed()`). The form fires it before the
+      save, so a mark kept in the form with another marker answers. Known limit: taking a marker off without naming
+      another fires nothing, and quick grading then answers the work;
+    - a marker's own mark, stored after the save, or their own state in a batch, stored just before it:
+      `marking_progress::meaning_of_save()` tells it from the marks this hand-in has.
+- **Known limits of 5.2, where core reports two acts alike.** Where they cannot be told apart the work keeps waiting,
+  because a list that loses work is the worse error; a state past marking or another value always ends the wait.
+    - A marker who keeps the agreed grade is heard only once every marker has marked the new hand-in (manual) or has a mark
+      of any hand-in (maximum, average).
+    - Under maximum and average, a new mark that leaves the agreed grade at its value waits when the marker saves it as
+      "Not marked" or "In marking" and the state of the work follows: a marker who only sets that state sends the same
+      events. "Marking completed" answers.
+    - One quick grading save that changes a comment and the marker counts as the allocation.
+    - Wrongly answered: under the manual method, a marker who corrects their own mark in quick grading after every mark was
+      in is taken for one who agrees.
+- **The grade history cannot replace `markvalue`.** Core pushes nothing to the gradebook before the
+  release, and marker allocation needs marking workflow, so the history is empty exactly there; under
+  anonymous marking it is empty and `submission_graded` never fires. `team_cycles` still reads it for
+  work handed in *before* the old team's answer, where a new mark opens a cycle, by value and
   grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
   grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
-  taken back, saved again that way and released again reads as a new one. When the new team
-  handed in *after* the old answer, a release or a marker allocation counts as its answer, as
-  it does in the assignment itself (`count_submissions_need_grading()` compares the same two
-  instants); telling them apart would need the mark's value stored in the ledger.
+  taken back, saved again that way and released again reads as a new one.
+- **Without marking workflow the date decides**, event or not: core moves it only on a save there.
+  A null `markvalue` means no earlier mark is known, and the date decides too. Known limit: under
+  anonymous marking, a mark kept as it was with no change of state stays waiting until a later state.
 - **A reader asks the ledger whether a hand-in was answered** (`timemarked`), never the grade's
   value alone: an attempt keeps its old mark when the work is handed in again. The grade's date is
-  read only on cycle 0 (`marking_progress::is_agreed()`), for marks core reports late. A marker's
+  read only where no earlier mark is known (`marking_progress::is_agreed()`), for marks core reports late. A marker's
   own mark counts from the hand-in on; only their save moves `assign_mark.timemodified`.
 - **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
   one, on single-marker activities as decision D1 does on multi-marking ones: `allocmarkerid`
