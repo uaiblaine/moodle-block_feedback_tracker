@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (version `2026100531`)
+- **The background check no longer repeats a repair that changes nothing.** When the grade of released work is cleared or
+  deleted in the assignment, the plugin keeps the answer the student already received. The check that compares its records
+  with the assignment took the missing grade for a difference and queued the same repair on every pass. No figure, list or
+  date was wrong, and none changes. Work taken back from released, or handed in again, is still repaired.
+
 ### Fixed (version `2026100530`)
 - **Work handed in again no longer counts as answered when nobody marked it.** On an activity with marking workflow, Moodle
   gives the old mark a new date when a marker is allocated, when one of several markers marks (manual method) and when the

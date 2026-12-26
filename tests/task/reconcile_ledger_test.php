@@ -795,6 +795,102 @@ final class reconcile_ledger_test extends \advanced_testcase {
     }
 
     /**
+     * Released work whose grade core cleared or deleted keeps its answer, and is not queued again on every pass.
+     *
+     * The writer holds on to what the student already received, so a missing grade is no divergence there. The controls
+     * lost their grade the same way and are repaired, once, for what happened behind the plugin: one was taken back from
+     * released, one was handed in again, and four have no release on record that still stood (none at all, one the plugin
+     * never saw, one never seen beside a gradebook grade, one taken back before a second release it never saw).
+     *
+     * @return void
+     */
+    public function test_a_released_answer_without_its_grade_is_not_re_dispatched(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        [$cm, , $assign, $course] = $this->build_environment(['grade' => 100, 'markingworkflow' => 1]);
+        $tgrade = time() - 2 * DAYSECS;
+        $recorded = [
+            'cleared' => 'released',
+            'deleted' => 'released',
+            'takenback' => 'released',
+            'unreleased' => 'readyforrelease',
+            'unseen' => 'readyforrelease',
+            'overridden' => 'readyforrelease',
+            'retaken' => 'released',
+            'again' => 'released',
+        ];
+        $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $assign->id]);
+        $students = [];
+        foreach ($recorded as $case => $state) {
+            $students[$case] = (int) $this->getDataGenerator()->create_and_enrol($course, 'student')->id;
+            $this->insert_submission((int) $assign->id, $students[$case], time() - 4 * DAYSECS, 0);
+            $this->insert_grade((int) $assign->id, $students[$case], $tgrade, $state);
+            if ($case === 'overridden') {
+                $DB->insert_record('grade_grades', (object) [
+                    'itemid' => $item->id, 'userid' => $students[$case], 'finalgrade' => 60, 'overridden' => $tgrade,
+                ]);
+            }
+            submission_ledger::upsert_for_cm_user_attempt((int) $cm->id, $students[$case], 0);
+            $this->assertSame($tgrade, $this->marked_at((int) $cm->id, $students[$case]), "Precondition: $case is answered.");
+        }
+        $DB->set_field('assign_user_flags', 'workflowstate', 'inmarking', ['userid' => $students['retaken']]);
+        submission_ledger::upsert_for_cm_user_attempt((int) $cm->id, $students['retaken'], 0);
+        $this->assertSame([], $this->sweep_dispatches($course, 'sweep_grade_divergence', 'gradestate'), 'Precondition.');
+
+        $DB->set_field('assign_grades', 'grade', -1, ['assignment' => $assign->id]);
+        $DB->delete_records('assign_grades', ['assignment' => $assign->id, 'userid' => $students['deleted']]);
+        $states = ['takenback' => 'inmarking', 'unseen' => 'released', 'overridden' => 'released', 'retaken' => 'released'];
+        foreach ($states as $case => $state) {
+            $DB->set_field('assign_user_flags', 'workflowstate', $state, ['userid' => $students[$case]]);
+        }
+        $DB->set_field('assign_submission', 'timemodified', time() - DAYSECS, ['userid' => $students['again']]);
+
+        $this->assertSame(
+            array_values(array_diff_key($students, ['cleared' => true, 'deleted' => true])),
+            $this->sweep_dispatches($course, 'sweep_grade_divergence', 'gradestate')
+        );
+        $this->runAdhocTasks('\block_feedback_tracker\task\backfill_one_submission');
+        foreach ($students as $case => $userid) {
+            $kept = in_array($case, ['cleared', 'deleted'], true);
+            $this->assertSame($kept ? $tgrade : null, $this->marked_at((int) $cm->id, $userid), "What the writer makes of $case.");
+        }
+        $this->assertSame([], $this->sweep_dispatches($course, 'sweep_grade_divergence', 'gradestate'), 'One pass settles all.');
+    }
+
+    /**
+     * In a team, whether released work was handed in again is read from the team's submission: its members have none.
+     *
+     * @return void
+     */
+    public function test_a_teams_released_answer_is_repaired_only_once_the_team_hands_in_again(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->seed_calendar();
+        [$cm, $student, $assign, $course] = $this->build_environment([
+            'grade' => 100, 'markingworkflow' => 1, 'teamsubmission' => 1,
+        ]);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $student->id]);
+        group_resolver::reset_memo();
+        $this->insert_submission((int) $assign->id, 0, time() - 4 * DAYSECS, 0);
+        $DB->set_field('assign_submission', 'groupid', $group->id, ['assignment' => $assign->id]);
+        $tgrade = time() - 2 * DAYSECS;
+        $this->insert_grade((int) $assign->id, (int) $student->id, $tgrade, 'released');
+        submission_ledger::upsert_for_team_attempt((int) $cm->id, (int) $group->id, 0);
+        $this->assertSame($tgrade, $this->marked_at((int) $cm->id, (int) $student->id), 'Precondition: answered.');
+
+        $DB->set_field('assign_grades', 'grade', -1, ['assignment' => $assign->id]);
+        $this->assertSame([], $this->sweep_dispatches($course, 'sweep_grade_divergence', 'gradestate'));
+
+        $DB->set_field('assign_submission', 'timemodified', time() - DAYSECS, ['assignment' => $assign->id]);
+        $this->assertCount(1, $this->sweep_dispatches($course, 'sweep_grade_divergence', 'gradestate'));
+        $this->runAdhocTasks('\block_feedback_tracker\task\backfill_one_submission');
+        $this->assertNull($this->marked_at((int) $cm->id, (int) $student->id), 'The new hand-in waits.');
+        $this->assertSame([], $this->sweep_dispatches($course, 'sweep_grade_divergence', 'gradestate'));
+    }
+
+    /**
      * A repair whose payload is already pending is merged, not reported as refused.
      *
      * On Moodle 5.3 `queue_adhoc_task($task, true)` returns the pending task's
@@ -1694,6 +1790,44 @@ final class reconcile_ledger_test extends \advanced_testcase {
             'timecreated' => $tsubmit, 'timemodified' => $tsubmit,
             'status' => submission_status::SUBMITTED, 'groupid' => 0, 'latest' => 1,
         ]);
+    }
+
+    /**
+     * Insert one grade of 70 under marking workflow, with the state of its work.
+     *
+     * @param int $assignid
+     * @param int $userid
+     * @param int $tgrade
+     * @param string $state
+     * @return void
+     */
+    private function insert_grade(int $assignid, int $userid, int $tgrade, string $state): void {
+        global $DB;
+        $DB->insert_record('assign_grades', (object) [
+            'assignment' => $assignid, 'userid' => $userid, 'attemptnumber' => 0,
+            'grader' => 2, 'grade' => 70.0, 'timecreated' => $tgrade, 'timemodified' => $tgrade,
+        ]);
+        $DB->insert_record('assign_user_flags', (object) [
+            'assignment' => $assignid, 'userid' => $userid, 'workflowstate' => $state,
+        ]);
+    }
+
+    /**
+     * When the live row of a student's work was answered.
+     *
+     * @param int $cmid
+     * @param int $userid
+     * @return int|null Null while it waits.
+     */
+    private function marked_at(int $cmid, int $userid): ?int {
+        global $DB;
+        $marked = $DB->get_field(
+            'block_feedback_tracker_sub',
+            'timemarked',
+            ['cmid' => $cmid, 'userid' => $userid, 'iscurrent' => 1],
+            MUST_EXIST
+        );
+        return $marked === null ? null : (int) $marked;
     }
 
     /**

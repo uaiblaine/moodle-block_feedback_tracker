@@ -502,15 +502,7 @@ class submission_ledger {
          * no workflow check, released students included; without this the cycle
          * would read as pending again and lose its response time. A state taken
          * back from released, or a resubmission, still reopens as before. */
-        if (
-            $existing !== null
-            && !$state['hasmark']
-            && $state['usesworkflow']
-            && $state['isreleased']
-            && $storedreleased !== null
-            && $storedstudentclosed !== null
-            && $existing->timemarked !== null
-        ) {
+        if ($existing !== null && grading_state::is_kept_without_its_mark($state, $existing)) {
             $state['hasmark'] = true;
             $state['markbelongs'] = true;
             $state['timemarked'] = (int) $existing->timemarked;

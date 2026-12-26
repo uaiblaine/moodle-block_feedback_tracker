@@ -751,9 +751,9 @@ class reconcile_ledger extends \core\task\scheduled_task {
      * That includes its grade type "None" branch (`a.grade = 0`), where the
      * grade value is never read: core stores -1 on such a grading, so a value
      * test would select every marked row of the activity on every pass. A grade
-     * nobody signed answers only with a marker's mark for the hand-in. Two kinds
-     * of row the date of the mark says nothing about are left out in PHP, by the
-     * writer's own tests ({@see self::is_settled()}).
+     * nobody signed answers only with a marker's mark for the hand-in. The rows the
+     * writer would leave as they are although these tests select them are left
+     * out in PHP, by the writer's own tests ({@see self::is_settled()}).
      *
      * @param array $processable Course ids in scope.
      * @param int $batch Window size.
@@ -771,7 +771,7 @@ class reconcile_ledger extends \core\task\scheduled_task {
                 "SELECT l.id AS subid, l.cmid, l.courseid, l.userid, l.groupid,
                         l.teamgroupid, l.attemptnumber, a.teamsubmission AS isteam,
                         l.timesubmitted, l.timemarked, l.markvalue, l.markmax, a.markingworkflow, a.grade AS maxgrade,
-                        g.grade AS livegrade, g.timemodified AS livedate
+                        g.grade AS livegrade, g.timemodified AS livedate, l.timereleased, l.timeclosed
                    FROM {block_feedback_tracker_sub} l
                    JOIN {course_modules} cm ON cm.id = l.cmid
                    JOIN {modules} m ON m.id = cm.module AND m.name = :modname
@@ -798,7 +798,12 @@ class reconcile_ledger extends \core\task\scheduled_task {
                     )
                ORDER BY l.id ASC",
                 ['modname' => 'assign', 'nograder' => grading_state::NO_GRADER],
-                static fn(\stdClass $row): bool => !self::is_settled($row) && self::writer_agrees($row)
+                null,
+                static function (array $rows): callable {
+                    $live = self::released_work($rows);
+                    return static fn(\stdClass $row): bool => !self::is_settled($row, $live[$row->subid] ?? null)
+                        && self::writer_agrees($row);
+                }
             )
         );
         $this->flush_repairs($key);
@@ -1037,17 +1042,74 @@ class reconcile_ledger extends \core\task\scheduled_task {
     }
 
     /**
-     * Whether a row probed for its grade is as the writer would leave it, whatever the date of its mark says: it waits
-     * with the mark its hand-in found, or its state alone answered it.
+     * Whether a row probed for its grade is as the writer would leave it, whatever its mark says: it waits with the mark
+     * its hand-in found, its state alone answered it, or its released answer outlived the mark. The last holds only
+     * while the work is the one that was answered: a later hand-in the plugin missed still has to open its cycle.
      *
      * @param \stdClass $row A probe row of {@see self::sweep_grade_divergence()}.
+     * @param \stdClass|null $live What {@see self::released_work()} read of it, null when its release is not on record.
      * @return bool
      */
-    private static function is_settled(\stdClass $row): bool {
+    private static function is_settled(\stdClass $row, ?\stdClass $live): bool {
         $assign = (object) ['markingworkflow' => $row->markingworkflow, 'grade' => $row->maxgrade];
         $grade = (object) ['grade' => $row->livegrade, 'timemodified' => $row->livedate];
-        return grading_state::is_restamped($assign, $grade, $row)
-            || grading_state::is_answered_by_its_state($assign, $grade, $row);
+        if (
+            grading_state::is_restamped($assign, $grade, $row)
+            || grading_state::is_answered_by_its_state($assign, $grade, $row)
+        ) {
+            return true;
+        }
+        if ($live === null) {
+            return false;
+        }
+        $state = grading_state::resolve(
+            $assign,
+            $row->livedate !== null ? $grade : null,
+            $live,
+            (int) $row->timesubmitted,
+            (float) $row->maxgrade != 0.0
+        );
+        return grading_state::is_kept_without_its_mark($state, $row)
+            && (int) $live->livesubmitted <= (int) $row->timemarked;
+    }
+
+    /**
+     * The live workflow state and hand-in of the probed rows whose release is on record.
+     *
+     * A read of its own, not three more joins in the probe: these rows are few, and with eight tables the probe would
+     * be at the most PostgreSQL reorders (`join_collapse_limit`). Past it, a window costs a walk of the whole site.
+     *
+     * @param array $rows Probe rows of {@see self::sweep_grade_divergence()}, keyed by ledger id.
+     * @return array Rows with workflowstate and livesubmitted, keyed by ledger id.
+     */
+    private static function released_work(array $rows): array {
+        global $DB;
+        $released = array_filter($rows, static fn(\stdClass $row): bool => $row->timereleased !== null);
+        if (!$released) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($released), SQL_PARAMS_NAMED, 'r');
+        return $DB->get_records_sql(
+            "SELECT l.id, uf.workflowstate, COALESCE(si.timemodified, st.timemodified) AS livesubmitted
+               FROM {block_feedback_tracker_sub} l
+               JOIN {assign} a ON a.id = l.iteminstance
+          LEFT JOIN {assign_user_flags} uf
+                 ON uf.assignment = a.id
+                AND uf.userid = l.userid
+          LEFT JOIN {assign_submission} si
+                 ON a.teamsubmission = 0
+                AND si.assignment = a.id
+                AND si.userid = l.userid
+                AND si.attemptnumber = l.attemptnumber
+          LEFT JOIN {assign_submission} st
+                 ON a.teamsubmission = 1
+                AND st.assignment = a.id
+                AND st.userid = 0
+                AND st.groupid = l.teamgroupid
+                AND st.attemptnumber = l.attemptnumber
+              WHERE l.id $insql",
+            $params
+        );
     }
 
     /**

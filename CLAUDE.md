@@ -844,6 +844,12 @@ history of overrides and extensions.
   state event that row may still carry the date of an allocation made days before. The form may save
   no grade at all then (grade type None, comment untouched): `is_answered_by_its_state()` keeps that
   answer, in the writer and in the divergence sweep.
+- **A released answer outlives its mark.** Core clears and deletes grades with no look at the state, so
+  the writer keeps what the student received until the state is taken back or the work is handed in
+  again. `grading_state::is_kept_without_its_mark()` is the one test; the divergence sweep asks it too,
+  with the live hand-in beside it, or it queues such a row on every pass. It reads both for the
+  released rows only, in a query of its own: with eight tables the probe is at PostgreSQL's
+  `join_collapse_limit`, and with nine a window took 12.8 s instead of 0.1 s (470,000 rows).
 - **The state and the save are two events of one request, in either order.** The form and quick
   grading report a changed state, then save (`$leftopen`); the batch action saves, then reports the
   state, changed or not (`$stoodby`, `take_back_batch_save()`). Both memos last one request.
