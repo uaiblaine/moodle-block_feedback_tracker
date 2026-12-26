@@ -132,7 +132,9 @@ final class team_cycles_test extends \advanced_testcase {
      * @return void
      */
     private function set_state(int $userid, string $state): void {
+        global $DB;
         $this->activity()->testable_process_set_batch_marking_workflow_state($userid, $state);
+        $this->assertSame($state, $DB->get_field('assign_user_flags', 'workflowstate', ['userid' => $userid]), 'Precondition.');
     }
 
     /**
@@ -272,6 +274,36 @@ final class team_cycles_test extends \advanced_testcase {
     }
 
     /**
+     * Under marking workflow the grade history tells a mark given by another teacher from the old one although the value
+     * is the same, and that mark answers the new team. Here the ledger hears of it from no event.
+     *
+     * @return void
+     */
+    public function test_the_same_mark_from_another_teacher_answers_the_new_team(): void {
+        global $DB;
+        $this->build(['markingworkflow' => 1]);
+        $userid = (int) $this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        groups_add_member($this->teams['red'], $userid);
+        $this->mark($userid, '80');
+        $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
+        foreach (['assign_grades', 'grade_grades', 'grade_grades_history'] as $table) {
+            $DB->set_field($table, 'timemodified', $this->marked, ['userid' => $userid]);
+        }
+        $DB->delete_records('block_feedback_tracker_sub', ['userid' => $userid]);
+        $this->write('red');
+        $this->move($userid, 'red', 'blue');
+        $this->assertSame(['red then 0 cl'], $this->rows($userid), 'Precondition.');
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher'));
+        $sink = $this->redirectEvents();
+        $this->mark($userid, '80');
+        $sink->close();
+        $this->write('blue');
+
+        $this->assertSame(['red then 0 l', 'blue now 0 cl'], $this->rows($userid));
+    }
+
+    /**
      * Back in the first team, a mark taken back opens that team's own row, and the next mark answers it once.
      *
      * @return void
@@ -407,34 +439,35 @@ final class team_cycles_test extends \advanced_testcase {
     }
 
     /**
-     * A release or a marker allocated in quick grading answers what the new team handed in after that mark, because the
-     * assignment counts it as graded too: core's needs-grading rule compares the same two instants.
+     * A release of the old mark answers what the new team handed in after that mark, as it does in the assignment. A
+     * marker allocation, which the assignment takes for an answer too, does not.
      *
      * @return void
      */
-    public function test_a_release_or_an_allocation_answers_a_later_hand_in_as_in_the_assignment(): void {
+    public function test_a_release_answers_a_later_hand_in_and_an_allocation_does_not(): void {
         global $DB;
-        foreach (['release', 'allocation'] as $restamp) {
+        foreach (['release' => 'blue now 0 cl', 'allocation' => 'blue open 0 cl'] as $act => $blue) {
             $this->build(['markingworkflow' => 1, 'markingallocation' => 1]);
             $userid = $this->marked_in_red();
             $handin = time() - DAYSECS;
             $DB->set_field('assign_submission', 'timemodified', $handin, ['groupid' => $this->teams['blue']]);
             $this->move($userid, 'red', 'blue');
-            $this->assertSame(['red then 0 l', 'blue open 0 cl'], $this->rows($userid), $restamp);
+            $this->assertSame(['red then 0 l', 'blue open 0 cl'], $this->rows($userid), $act);
 
-            if ($restamp === 'release') {
+            if ($act === 'release') {
                 $this->set_state($userid, ASSIGN_MARKING_WORKFLOW_STATE_RELEASED);
             } else {
                 $this->allocate($userid);
                 $this->write('blue');
             }
 
-            $this->assertSame(['red then 0 l', 'blue now 0 cl'], $this->rows($userid), $restamp);
+            $this->assertSame(['red then 0 l', $blue], $this->rows($userid), $act);
             $this->assertGreaterThan(
                 $handin,
                 (int) $DB->get_field('assign_grades', 'timemodified', ['userid' => $userid]),
-                'The fact core counts by.'
+                'The date moved, which is all core counts by.'
             );
+            $this->assertSame(0, $this->repairs('sweep_grade_divergence'), $act);
         }
     }
 
