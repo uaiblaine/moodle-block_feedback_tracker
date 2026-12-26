@@ -205,6 +205,28 @@ final class grading_state {
     }
 
     /**
+     * Whether an answered row keeps its answer although the mark is gone.
+     *
+     * Core clears and deletes grades with no look at the workflow state, released students included. What the student
+     * already received stays recorded until the state is taken back. The plugin must have recorded the release itself: a
+     * state it finds released beside a missing mark does not say that the student ever had one.
+     *
+     * The writer and the divergence sweep both ask it, or the sweep would queue such a row on every pass.
+     *
+     * @param array $state What {@see self::resolve()} makes of the live grade.
+     * @param \stdClass $row The ledger row, with timemarked, timereleased and timeclosed.
+     * @return bool
+     */
+    public static function is_kept_without_its_mark(array $state, \stdClass $row): bool {
+        return !$state['hasmark']
+            && $state['usesworkflow']
+            && $state['isreleased']
+            && $row->timereleased !== null
+            && $row->timeclosed !== null
+            && $row->timemarked !== null;
+    }
+
+    /**
      * Whether a grade row still holds the mark the ledger knows, in an activity with marking workflow.
      *
      * A mark is the same when its number is, or its share of the maximum, since
