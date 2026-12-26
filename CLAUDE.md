@@ -817,19 +817,61 @@ history of overrides and extensions.
   reconciler's selectors all ask `team_cycles`. A new selector over team rows asks it too, or
   it dispatches a repair the writer refuses on every pass; a filter that asks the writer costs
   statements per row, so it runs through `keep_in_time()`, which stops inside the window.
-- **`assign_grades.timemodified` does not say when a mark was given.** Core also
-  restamps it with the mark untouched: on a release, a workflow change made in bulk and a marker
-  allocated in quick grading, for instance (the batch allocation does not). For work handed in *before* the old
-  team's answer the grade history decides whether a grader gave a new mark, by value and
+- **`assign_grades.timemodified` does not say when a mark was given.** Under marking workflow core
+  restamps it on a release, on any other workflow change, and when a marker is allocated in quick
+  grading or in the grading form (the batch allocation moves no date). So each row keeps the mark
+  (`markvalue`, `markmax`): the one that answered it, or, while `timemarked` is null, the one its
+  hand-in found. `grading_state::is_restamped()` is the one test of an old mark with a new date; the
+  writer, the divergence sweep and `gradebook_changed()` ask it.
+- **What answers work handed in again** (owner decision, 2026-12-25; it was core's rule, the date
+  alone): another mark; the same mark, when core reports that somebody saved it
+  (`submission_graded`) or moved the work past its marking (`workflow_state_updated` to `inreview`
+  or later). Not an answer: an allocation, and a save that moves the state back or to `inmarking`.
+  A new caller of the writer passes `$stands` (`STANDS_SAVED`, `STANDS_MOVED_ON`) only for a fact
+  core reported about that student.
+- **An old mark that answers by the state of the work is dated `time()`, not by its grade row.** The form and quick grading
+  report the state before they save, so the row may still carry the date of an allocation made days
+  before, and `timegraded` never moves once stored. The form may save no grade at all then (grade type
+  "None", comment untouched): `is_answered_by_its_state()` keeps that answer, in the writer and in the
+  divergence sweep. On a first hand-in there is no mark to stand by, and such work waits, as for core.
+- **The state and the save are two events of one request, in either order.** The form and quick
+  grading write marker and state, report a changed state, then save (`$leftopen`); the batch action
+  saves, then reports the state, changed or not (`$stoodby`, `take_back_batch_save()`). Both memos
+  last one request.
+- **No event says that quick grading or the form changed the marker** (5.3 has one, so there the
+  save beside it answers). `submission_graded()` asks `comes_with_another_marker()` before it
+  writes: core's marker is not the row's, so the save is that allocation and does not stand by the
+  mark. A new value still answers, and so does a state past marking, whose event came before. The
+  test belongs to the save and not to the writer, where it would stop both. Then
+  `stamp_allocation_for_user()` records the marker at once, or the new one's own save would read as
+  one more allocation.
+- **`allocmarkerid` is known from the moment a cycle opens; its dates are not.** The writer stores
+  the marker core has at the insert, so 0 means nobody, never "not looked yet"; `timeallocated`,
+  `timeallocmarker` and `queuehours` wait for the event or the reconciler, whose stamp is the same
+  as for a row that named nobody. Known limit: a marker changed with no event and no save
+  (`mod_assign_set_user_flags`, anonymous marking, the form of an activity without a grade when no
+  comment changed) leaves an old name on a waiting row, and the next save of the same mark counts
+  as the allocation; the one after it answers. Quick grading that gives the work back to the old name
+  before that looks like a save of the mark, and answers.
+- **A grade row nobody signed (grader -1) answers nothing by its date**, in the writer and in the
+  divergence sweep: core creates it when somebody opens the grading form, dated as the work's last
+  save, and a batch state dates it again. It matters only for grade type "None", where no value tells
+  it. Two reports make it an answer: the work moved past its marking, and a save, since the offline
+  worksheet stores comments without signing the row; a batch state before the marking takes that back.
+- **The grade history cannot replace `markvalue`.** Core pushes nothing to the gradebook before the
+  release, and marker allocation needs marking workflow, so the history is empty exactly there; under
+  anonymous marking it is empty and `submission_graded` never fires. `team_cycles` still reads it for
+  work handed in *before* the old team's answer, where a new mark opens a cycle, by value and
   grader; with no history, the recorded answer stands and nothing opens. Quick grading and the
-  grading form write the saving teacher as the grader whatever was changed there, so an old mark whose release is
-  taken back, saved again that way and released again reads as a new one. When the new team
-  handed in *after* the old answer, a release or a marker allocation counts as its answer, as
-  it does in the assignment itself (`count_submissions_need_grading()` compares the same two
-  instants); telling them apart would need the mark's value stored in the ledger.
+  grading form write the saving teacher as the grader whatever was changed there, so an old mark
+  whose release is taken back, saved again that way and released again reads as a new one.
+- **Without marking workflow the date decides**, event or not: core moves it only on a save there.
+  A null `markvalue` means no earlier mark is known, and the date decides too. Known limit: under
+  anonymous marking, a mark kept as it was with no change of state stays waiting until a later state.
 - **A reader asks the ledger whether a hand-in was answered** (`timemarked`), never the grade's
   value alone: an attempt keeps its old mark when the work is handed in again. The grade's date is
-  read only on cycle 0 (`allocation_scope::pending_for_viewer_sql()`), for marks core reports late.
+  read only where no earlier mark is known (`allocation_scope::pending_for_viewer_sql()`), for marks
+  core reports late.
 - **It also keeps its marker.** `stamp_allocation_for_user()` skips an answered row that had
   one: `allocmarkerid` follows core's allocation only while the row is open. The writer reads the marker again when
   a withdrawn mark opens the row.
