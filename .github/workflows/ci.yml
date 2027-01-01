@@ -35,7 +35,7 @@ jobs:
   # Keep each branch's own form when resolving merges and cherry-picks.
   ci-502:
     name: Moodle 5.02
-    uses: uaiblaine/moodle-workflows/.github/workflows/moodle-plugin-ci.yml@5916d5cea0b75e342377f2d56d112a49d23fab24 # main 2026-12-25
+    uses: uaiblaine/moodle-workflows/.github/workflows/moodle-plugin-ci.yml@06b85974960023993b60a5fe2e67ac7b5ca53006 # main 2027-01-01
     with:
       runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || '' }}
       moodle-core-branch: MOODLE_502_STABLE
